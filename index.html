@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TOYBOX: LAST WATCH</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Quicksand:wght@500;600;700&display=swap');
+:root{
+  --ink:#14131a;--panel:#241d2e;--panel2:#2e2440;--line:#4a3c5c;
+  --paper:#f5e6ca;--amber:#ffdfae;--amber-dk:#c9a86a;
+  --felt:#84b04c;--coral:#ff6a5a;--text:#f0eefa;--dim:#a099b8;
+  --heart:#ff8a7a;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--ink);font-family:'Quicksand',sans-serif;color:var(--text);overflow:hidden;user-select:none}
+button{font-family:'Quicksand',sans-serif;cursor:pointer}
+#view,#view canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:40;font-size:15px;color:var(--dim);background:var(--ink);flex-direction:column;gap:12px}
+#boot h1{font-family:'Baloo 2',cursive;font-weight:800;font-size:34px;color:var(--amber);letter-spacing:1px}
+
+/* ── top HUD ── */
+#hud{position:fixed;top:0;left:0;right:0;height:52px;z-index:20;display:flex;align-items:center;gap:16px;
+     padding:0 14px;background:linear-gradient(180deg,rgba(10,9,18,.92),rgba(10,9,18,.5) 78%,transparent);pointer-events:none;
+     font-weight:600;font-size:14px}
+#hud .grp{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#hud .big{font-family:'Baloo 2',cursive;font-weight:700;font-size:17px}
+#hearts{color:var(--heart);letter-spacing:1px;font-size:15px}
+#marbles{color:var(--amber)}
+#preview{color:var(--dim);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
+#hud .spacer{flex:1}
+#hud button{pointer-events:auto;background:var(--panel);color:var(--text);border:2px solid var(--line);
+     border-radius:22px;padding:5px 15px;font-weight:700;font-size:13px;transition:all .12s}
+#hud button:hover{border-color:var(--amber);color:var(--amber)}
+#hud button.on{background:var(--amber);color:#2a1e08;border-color:var(--amber)}
+#hud button:disabled{opacity:.35;cursor:default}
+#btn-wave{background:var(--felt);border-color:var(--felt);color:#1c2a0c}
+
+/* ── contextual panel ── */
+#panel{position:fixed;z-index:25;width:252px;background:var(--panel);border:2px solid var(--line);
+       border-radius:14px;padding:12px;display:none;box-shadow:0 10px 34px rgba(0,0,0,.55)}
+#panel.on{display:block}
+#panel h3{font-family:'Baloo 2',cursive;font-weight:700;font-size:16px;color:var(--paper);margin-bottom:2px}
+#panel .sub{font-size:11.5px;color:var(--dim);font-weight:600;margin-bottom:8px;line-height:1.35}
+.opt{display:flex;align-items:center;gap:9px;width:100%;background:var(--panel2);border:2px solid transparent;
+     border-radius:10px;padding:7px 9px;margin-bottom:6px;color:var(--text);text-align:left;transition:all .12s}
+.opt:hover{border-color:var(--amber)}
+.opt:disabled{opacity:.4;cursor:default}
+.opt:disabled:hover{border-color:transparent}
+.opt .dot{width:13px;height:13px;border-radius:50%;flex:none;box-shadow:0 0 8px rgba(255,255,255,.25)}
+.opt .nm{font-weight:700;font-size:13px}
+.opt .st{font-size:10.5px;color:var(--dim);font-weight:600;line-height:1.3}
+.opt .cost{margin-left:auto;font-family:'Baloo 2',cursive;font-weight:700;font-size:14px;color:var(--amber)}
+.opt .badge{font-size:9px;font-weight:800;padding:1px 6px;border-radius:8px;background:#3a4d6a;color:#cfe8ff;letter-spacing:.5px}
+.opt .badge.g{background:#4a3c2c;color:#e8cfa0}
+#panel .rowb{display:flex;gap:7px;margin-top:4px}
+#panel .rowb button{flex:1;background:var(--panel2);border:2px solid var(--line);border-radius:10px;
+     color:var(--text);padding:7px 4px;font-weight:700;font-size:12.5px;transition:all .12s}
+#panel .rowb button:hover{border-color:var(--amber)}
+#panel .rowb button:disabled{opacity:.4}
+#panel .close{position:absolute;top:6px;right:9px;background:none;border:none;color:var(--dim);font-size:15px;font-weight:700}
+
+/* ── THE HAND bar ── */
+#handbar{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:20;display:flex;gap:9px}
+.verb{position:relative;background:var(--panel);border:2.5px solid var(--line);border-radius:16px;
+      padding:8px 15px 6px;font-family:'Baloo 2',cursive;font-weight:700;font-size:14px;color:var(--dim);
+      transition:all .15s;min-width:92px;text-align:center;overflow:hidden}
+.verb small{display:block;font-family:'Quicksand',sans-serif;font-weight:700;font-size:9.5px;letter-spacing:.5px;color:var(--dim);opacity:.8}
+.verb.ready{border-color:var(--amber);color:var(--amber);box-shadow:0 0 18px rgba(255,223,174,.28)}
+.verb.armed{background:var(--amber);color:#2a1e08}
+.verb.armed small{color:#2a1e08}
+.verb .cool{position:absolute;left:0;bottom:0;top:0;background:rgba(255,223,174,.12);width:0%;pointer-events:none}
+#hint{position:fixed;bottom:64px;left:50%;transform:translateX(-50%);z-index:19;font-size:11.5px;color:var(--dim);
+      font-weight:600;text-shadow:0 1px 4px rgba(0,0,0,.9)}
+#flash{position:fixed;inset:0;pointer-events:none;z-index:18;opacity:0;
+       box-shadow:inset 0 0 120px 40px rgba(255,90,90,.55)}
+#flash.on{animation:leakflash .7s ease-out}
+@keyframes leakflash{0%{opacity:1}100%{opacity:0}}
+
+/* ── title ── */
+#title{position:fixed;inset:0;z-index:35;display:flex;align-items:center;justify-content:center;
+       flex-direction:column;gap:18px;background:radial-gradient(ellipse at 50% 35%,#232040 0%,#0a0912 100%)}
+#title.off{display:none}
+#title h1{font-family:'Baloo 2',cursive;font-weight:800;font-size:52px;color:var(--amber);letter-spacing:2px;
+          text-shadow:0 4px 24px rgba(255,223,174,.25)}
+#title .tag{font-size:15px;color:var(--dim);font-weight:600;margin-top:-12px}
+#title .diffs{display:flex;gap:14px;margin-top:10px}
+.diffcard{width:196px;background:var(--panel);border:2.5px solid var(--line);border-radius:16px;padding:15px;
+          color:var(--text);text-align:left;transition:all .15s}
+.diffcard:hover{transform:translateY(-4px);border-color:var(--amber)}
+.diffcard h4{font-family:'Baloo 2',cursive;font-weight:700;font-size:16px;color:var(--paper);margin-bottom:5px}
+.diffcard p{font-size:11.5px;color:var(--dim);font-weight:600;line-height:1.45}
+.diffcard .best{font-size:10px;color:var(--amber);font-weight:800;margin-top:7px;letter-spacing:.5px}
+#title .row2{display:flex;gap:12px;margin-top:4px}
+#title .ghost{background:transparent;border:2px solid var(--line);color:var(--dim);border-radius:40px;
+              padding:8px 24px;font-weight:700;font-size:13px;transition:all .15s}
+#title .ghost:hover{border-color:var(--amber);color:var(--amber)}
+#resume-btn{background:var(--felt);border:none;color:#1c2a0c;border-radius:40px;padding:10px 30px;
+            font-family:'Baloo 2',cursive;font-weight:700;font-size:16px;display:none}
+#resume-btn.on{display:block}
+#title .foot{position:absolute;bottom:18px;font-size:11px;color:var(--dim);font-weight:600;opacity:.7}
+#howto{z-index:38} /* the how-to must open ABOVE the title screen */
+
+/* ── overlays (draft / end) ── */
+.overlay{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+         flex-direction:column;gap:20px;background:rgba(10,9,18,.78)}
+.overlay.on{display:flex}
+.overlay h2{font-family:'Baloo 2',cursive;font-weight:800;font-size:30px;color:var(--paper)}
+.overlay .story{font-size:14px;color:var(--dim);font-weight:600;max-width:430px;text-align:center;line-height:1.6}
+.cards{display:flex;gap:14px}
+.card{width:198px;background:var(--panel);border:2.5px solid var(--line);border-radius:16px;padding:16px;
+      color:var(--text);text-align:left;transition:all .15s}
+.card:hover{transform:translateY(-4px);border-color:var(--fam,#fff)}
+.card .fam{font-size:10px;font-weight:800;letter-spacing:1.5px;color:var(--fam,#fff);margin-bottom:6px}
+.card h4{font-family:'Baloo 2',cursive;font-weight:700;font-size:17px;color:var(--paper);margin-bottom:6px}
+.card p{font-size:12px;color:var(--dim);font-weight:600;line-height:1.45}
+.overlay .again{background:var(--amber);color:#2a1e08;border:none;border-radius:40px;padding:11px 44px;
+      font-family:'Baloo 2',cursive;font-weight:700;font-size:19px;letter-spacing:1px}
+.overlay .again:hover{transform:translateY(-2px)}
+</style>
+<script type="importmap">
+{ "imports": { "three": "./assets/lib/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="view"></div>
+
+<div id="hud">
+  <div class="grp big" style="color:var(--paper)">wave <span id="wave">1</span>/20</div>
+  <div class="grp"><span id="hearts"></span></div>
+  <div class="grp big"><span id="marbles">0</span><span style="color:var(--dim);font-size:12px">&nbsp;marbles</span></div>
+  <div class="grp" id="preview"></div>
+  <div class="spacer"></div>
+  <button id="btn-wave">send the wave</button>
+  <button id="btn-pause">pause</button>
+  <button id="btn-fast">2×</button>
+  <button id="btn-mute">sound</button>
+</div>
+
+<div id="panel"></div>
+<div id="flash"></div>
+<div id="handbar">
+  <button class="verb" id="v-flick">FLICK<small>F · tap a toy</small><div class="cool"></div></button>
+  <button class="verb" id="v-wind">WIND<small>K · tap a tower</small><div class="cool"></div></button>
+  <button class="verb" id="v-dominoes">DOMINOES<small>D · tap the road</small><div class="cool"></div></button>
+  <button class="verb" id="v-marble">MARBLE<small>M · once a wave</small><div class="cool"></div></button>
+</div>
+<div id="hint"></div>
+
+<div id="title">
+  <h1>TOYBOX: LAST WATCH</h1>
+  <div class="tag">the toys that were loved stand the line. you are the kid.</div>
+  <button id="resume-btn">resume the night</button>
+  <div class="diffs" id="diffs"></div>
+  <div class="row2">
+    <button class="ghost" id="howto-btn">how to play</button>
+    <button class="ghost" id="mute-title">sound: on</button>
+  </div>
+  <div class="foot">a DIRTY BOY DEVS game · nobody gets left under the bed</div>
+</div>
+
+<div class="overlay" id="howto">
+  <h2>how to play</h2>
+  <div class="story" style="text-align:left;max-width:460px">
+    the forgotten crawl out from under the bed and follow the road to the toy chest. don't let them reach it.<br><br>
+    <b style="color:var(--paper)">towers</b> go on the printed circles. <b style="color:var(--paper)">squads</b> stand on the road at the chevrons — blockers hold enemies still while towers work. the fallen stand back up between waves.<br><br>
+    <b style="color:var(--paper)">your hand is real.</b> flick a toy, wind a tower's key, stand dominoes in the lane, roll the marble. the hand can't reach past the bed frame — the last third of the road is on its own.<br><br>
+    after some waves a chest creaks open: take one card of three. drones fly straight over everything — keep an answer ready.<br><br>
+    space pause · x speed · w send wave early (pays marbles)
+  </div>
+  <button class="again" id="howto-close">got it</button>
+</div>
+
+<div class="overlay" id="draft">
+  <h2 id="draft-title">the chest creaks open</h2>
+  <div class="story" id="draft-sub"></div>
+  <div class="cards" id="draft-cards"></div>
+</div>
+
+<div class="overlay" id="end">
+  <h2 id="end-title"></h2>
+  <div class="story" id="end-story"></div>
+  <button class="again" onclick="location.reload()">again</button>
+</div>
+
+<div id="boot"><h1>TOYBOX: LAST WATCH</h1><div id="boot-msg">waking the room…</div></div>
+
+<script type="module" src="last-watch/view.js"></script>
+</body>
+</html>
