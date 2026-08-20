@@ -67,8 +67,8 @@ export function buildPath(waypoints = PATH, samplesPerSeg = 60) {
 }
 
 // Rally post world positions, resolved once against a built path.
-export function postPositions(path) {
-  return POSTS.map((t) => {
+export function postPositions(path, posts = POSTS) {
+  return posts.map((t) => {
     const p = path.at(t * path.total);
     return { x: p.x, z: p.z, ang: p.ang, t };
   });

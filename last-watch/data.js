@@ -67,6 +67,70 @@ export const PADS = [
 // retuned. Two lanes' worth of standing room per post (left file / right file).
 export const POSTS = [0.09, 0.19, 0.30, 0.41, 0.52, 0.63, 0.74, 0.85];
 
+// ---------------- the mats ----------------
+// Three rooms' worth of floor, one night each. A map is nothing but geometry:
+// a spline, a set of build pads and the rally fractions — the sim, the harness,
+// the mat bake and the view all read the SAME object, exactly as PATH/PADS/POSTS
+// were read before there were three of them.
+//
+// ⚠️ Every pad in every map must clear the lane by >= 2.60. These were not
+// eyeballed: candidates were measured against the real spline, filtered by
+// clearance AND by how much lane a mid-range tower would actually cover from
+// them, then thinned so none crowd each other. Worst clearances as authored:
+// playmat 2.66 · runner 2.81 · quilt 2.75. `harness.mjs` audits ALL THREE and
+// exits nonzero on a violation — if you retune a spline, that is the law.
+//
+// The three shapes are meant to argue with each other (bible §1d — a run should
+// develop a SHAPE), and the path length is the tuning dial that does it:
+//   playmat 94  — the baseline S. Balanced; every band in §8 was measured here.
+//   runner  112 — long straights, few bends. Towers overlap badly, so range and
+//                 blocking carry it; the lane is long enough to bleed things dry.
+//   quilt   126 — tight switchbacks. Enormous overlap: one pad can cover three
+//                 passes, so splash and short-range monsters eat, and a single
+//                 good corner is worth more than three mediocre pads.
+export const MAPS = {
+  playmat: {
+    name: 'the playmat', blurb: 'the green one with the road printed on it. where it started.',
+    path: PATH, pads: PADS, posts: POSTS, felt: 0x7bb661,
+  },
+  runner: {
+    name: 'the hallway runner', blurb: 'long, narrow, and it goes on. they get a good run-up.',
+    felt: 0x8a7fb5,
+    path: [
+      [-15.0, -15.0], [-8.0, -15.2], [0.0, -14.6], [8.0, -13.6], [13.5, -11.0],
+      [14.8, -6.5], [11.0, -3.4], [4.0, -2.8], [-4.0, -2.6], [-11.0, -2.0],
+      [-14.6, 1.2], [-12.5, 5.4], [-6.0, 6.9], [2.0, 7.3], [9.0, 8.2],
+      [13.2, 10.6], [7.5, 13.2], [0.0, 13.6],
+    ],
+    pads: [
+      [-7.4, 2.2], [7.8, -9], [3, 10.2], [8.6, -5.8], [-10.6, 2.2],
+      [-4.2, 2.2], [11, -8.2], [-1, 1.4], [2.2, 2.2], [4.6, -9],
+      [5.4, 2.2], [-0.2, 10.2], [1.4, -9], [8.6, 2.2], [-2.6, -9],
+      [9.4, 5.4], [-6.6, -9], [-3.4, 10.2], [-9.8, -9], [11.8, 15],
+    ],
+    posts: POSTS,
+  },
+  quilt: {
+    name: 'the patchwork quilt', blurb: 'folded into squares. the road doubles back on itself, twice.',
+    felt: 0xb5766a,
+    path: [
+      [-16.0, -13.0], [-10.5, -12.2], [-10.0, -6.2], [-15.0, -4.2], [-15.0, 2.0],
+      [-9.2, 3.6], [-9.0, 9.2], [-3.2, 10.2], [-3.0, 3.2], [2.0, 1.6],
+      [2.2, -5.0], [-3.4, -6.6], [-3.4, -12.0], [3.0, -13.0], [9.0, -11.4],
+      [9.2, -5.0], [14.0, -3.4], [14.0, 3.0], [8.6, 4.6], [8.4, 10.6],
+      [2.5, 12.2], [0.0, 13.6],
+    ],
+    pads: [
+      [3, -8.2], [3, 6.2], [7.8, -1], [-4.2, -2.6], [6.2, -6.6],
+      [-9, -2.6], [1.4, 9.4], [-0.2, -9], [-0.2, 6.2], [6.2, -9.8],
+      [-11.4, -0.2], [-6.6, -6.6], [-1, -1.8], [7, 2.2], [-8.2, 0.6],
+      [-7.4, -12.2], [11, -1], [-15.4, -7.4], [-5, 0.6], [-13, -9.8],
+    ],
+    posts: POSTS,
+  },
+};
+export const MAP_ORDER = ['playmat', 'runner', 'quilt'];
+
 // ---------------- art manifest ----------------
 export const UNIT_MANIFEST = {
   // player squads — the rigged five carry real animation clips
@@ -77,6 +141,10 @@ export const UNIT_MANIFEST = {
   medic:   { dir: 'assets/units/medic',   clips: ['idle', 'walk', 'attack', 'death'], targetHeight: 0.52 },
   bear:    { dir: 'assets/units/bear',    clips: ['idle', 'walk', 'attack', 'death'], targetHeight: 0.85 },
   hero:    { dir: 'assets/units/hero',    clips: ['idle', 'walk', 'attack', 'death'], targetHeight: 0.64 },
+  paladin:  { dir: 'assets/units/paladin',  model: 'model.glb', targetHeight: 0.60 },
+  crossbow: { dir: 'assets/units/crossbow', model: 'model.glb', targetHeight: 0.52 },
+  grenadier:{ dir: 'assets/units/grenadier',clips: ['idle', 'walk', 'attack', 'death'], targetHeight: 0.54 },
+  scout:    { dir: 'assets/units/scout',    clips: ['idle', 'walk', 'attack', 'death'], targetHeight: 0.48 },
   // the Forgotten
   forgotten:     { dir: 'assets/units/forgotten',     model: 'model.glb', targetHeight: 0.60 },
   sockpuppet:    { dir: 'assets/units/sockpuppet',    model: 'model.glb', targetHeight: 0.50 },
@@ -105,6 +173,10 @@ export const PROP_MANIFEST = {
   bank:     { file: 'assets/buildings/market.glb',        footprint: 2.2 },
   roost:    { file: 'assets/buildings/roost.glb',         footprint: 2.3 },
   tinker:   { file: 'assets/buildings/tinker.glb',        footprint: 2.0 },
+  nest:     { file: 'assets/buildings/nest.glb',          footprint: 2.0 },
+  shredder: { file: 'assets/buildings/garage.glb',        footprint: 2.2 },
+  jack:     { file: 'assets/buildings/pitstop.glb',       footprint: 2.1 },
+  musicbox: { file: 'assets/buildings/workshop.glb',      footprint: 2.1 },
   chest:    { file: 'assets/buildings/chest.glb',         footprint: 3.2 },
   'chest-classic': { file: 'assets/buildings/chest-classic.glb', footprint: 3.0 },
   'chest-knights': { file: 'assets/buildings/chest-knights.glb', footprint: 3.0 },
@@ -170,8 +242,44 @@ export const TOWERS = {
     shot: { kind: 'dart', color: 0xcfe8ff, speed: 30, size: 0.12 },
     tint: 0xcfe8ff,
   },
+  // ---- the second shelf of the toybox ----
+  // Added after the kill-gate passed. Each one had to answer "what can this do
+  // that the first eight cannot", or it would just be a stat card (§1d).
+  nest: {
+    name: 'Slingshot Nest', blurb: 'One long shot, taken slowly, from up where it can see everything.',
+    // ⚠️ shipped at range 15 / dmg 92 and measured: the newtoys profile went
+    // CLEAN (zero leaks, chest 21.7) on the long-sightline runner while sitting
+    // BELOW mid on the playmat. A sniper that never misses on open ground is a
+    // map-picker, not a choice — trimmed until it swings less by geometry.
+    cost: 150, dmg: 84, rate: 0.36, range: 13, pierce: 8, air: true,
+    shot: { kind: 'bolt', color: 0xffcf9a, speed: 40, size: 0.15 },
+    tint: 0xd8b4ff,
+  },
+  shredder: {
+    name: 'Windup Shredder', blurb: 'Chews anything that comes within arm-length. Nothing further.',
+    cost: 120, dmg: 12, rate: 5.4, range: 3.2, pierce: 1, air: false,
+    shot: { kind: 'dart', color: 0xff9a6a, speed: 30, size: 0.08 },
+    tint: 0xff9a6a,
+  },
+  // The two PULSE towers buy the other currency (§3): seconds, not damage.
+  jack: {
+    name: 'Jack-in-the-Box', blurb: 'Pops the lid. Everything close stumbles back the way it came.',
+    cost: 115, dmg: 0, rate: 0.42, range: 5.4, pierce: 0, air: false,
+    pulse: { knock: 2.8, daze: 0.45, dmg: 5 },
+    tint: 0xffe08a,
+  },
+  musicbox: {
+    name: 'Music Box', blurb: 'The room\'s own lullaby. They slow down. Every so often, one sits down.',
+    cost: 140, dmg: 0, rate: 0.42, range: 6.2, pierce: 0, air: true,
+    aura: { slow: 0.28, vuln: 0.06 },
+    pulse: { daze: 1.1 },
+    tint: 0xa0e8b4,
+  },
 };
-export const TOWER_ORDER = ['poptower', 'ballista', 'bunker', 'tesla', 'glue', 'tinker', 'bank', 'roost'];
+// ⚠️ ORDER IS GROUPED, not historical: the build menu prints a header when the
+// group changes, so guns must stay together, then control, then support.
+export const TOWER_ORDER = ['poptower', 'ballista', 'bunker', 'tesla', 'roost', 'nest', 'shredder',
+  'glue', 'jack', 'musicbox', 'tinker', 'bank'];
 // per-level multipliers, index 0 = level 1
 export const LEVEL_SCALE = [
   { dmg: 1.00, range: 1.00, rate: 1.00, cost: 0 },
@@ -226,8 +334,35 @@ export const SQUADS = {
     unique: true, aura: { dmg: 0.18, radius: 6 },
     tint: 0xffe08a,
   },
+  // ---- the rest of the toy box ----
+  scouts: {
+    name: 'Scout Pack', model: 'scout', blurb: 'Four small ones. Cheap, and there are four of them.',
+    cost: 45, n: 4, hp: 50, dps: 8, range: 0.9, blocks: 1, melee: true,
+    tint: 0xa0e8b4,
+  },
+  paladin: {
+    name: 'The Paladin', model: 'paladin', blurb: 'One knight who has decided this is where it happens.',
+    cost: 175, n: 1, hp: 620, dps: 30, range: 1.2, blocks: 2, melee: true,
+    tint: 0xffe08a,
+  },
+  crossbows: {
+    name: 'Crossbow Line', model: 'crossbow', blurb: 'Winds slowly. Goes through plate like it is not there.',
+    cost: 115, n: 3, hp: 75, dps: 15, range: 5.2, blocks: 0, melee: false,
+    vsArmor: { min: 4, mult: 2.0 },
+    shot: { kind: 'bolt', color: 0xd8c49a, speed: 28, size: 0.10 },
+    tint: 0x9ec7ff,
+  },
+  grenadiers: {
+    name: 'Grenadiers', model: 'grenadier', blurb: 'Lobs a jack into the middle of the crowd. Hits the crowd.',
+    cost: 135, n: 2, hp: 80, dps: 16, range: 4.4, blocks: 0, melee: false,
+    splash: 1.8,
+    shot: { kind: 'shell', color: 0x9fb0c8, speed: 18, size: 0.14 },
+    tint: 0xffb07a,
+  },
 };
-export const SQUAD_ORDER = ['knights', 'spears', 'bruiser', 'archers', 'rifles', 'medic', 'hero'];
+// grouped the same way: blockers, then the back rank, then support
+export const SQUAD_ORDER = ['scouts', 'knights', 'spears', 'bruiser', 'paladin', 'hero',
+  'archers', 'rifles', 'crossbows', 'grenadiers', 'medic'];
 // Not in SQUAD_ORDER on purpose: dominoes are a Hand verb, not a purchase.
 // They block like bodies, never fight, never revive, and clear at wave end.
 SQUADS.dominoes = {

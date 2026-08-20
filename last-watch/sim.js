@@ -15,7 +15,7 @@
 import {
   TOWERS, SQUADS, ENEMIES, WAVES, LEVEL_SCALE, MIN_DAMAGE_FRAC,
   CHEST_HP, START_MARBLES, BUILD_SECONDS, DRAFT_AFTER,
-  BASE_MODS, applyCard, CARDS, PADS, HP_RAMP, DIFFICULTY, HAND,
+  BASE_MODS, applyCard, CARDS, PADS, MAPS, HP_RAMP, DIFFICULTY, HAND,
 } from './data.js';
 
 const TICK = 1 / 60;
@@ -69,6 +69,11 @@ export class Sim {
     this.acc = 0;
     this.chest = path.at(path.total);
     this.spawnPt = path.at(0);
+    // Which floor we are fighting on. The path is handed in already built
+    // (the sim never touches geometry code); the pads come from the same map
+    // object so the two can never disagree.
+    this.mapKey = opts.map && MAPS[opts.map] ? opts.map : 'playmat';
+    this.pads = MAPS[this.mapKey].pads;
     this.difficulty = opts.difficulty || 'lights';
     this.diff = DIFFICULTY[this.difficulty] || DIFFICULTY.lights;
     this.chestMax = this.diff.chest;
@@ -98,7 +103,7 @@ export class Sim {
   build(padIndex, key) {
     const cost = this.towerCost(key);
     if (this.marbles < cost || this.padOccupied(padIndex)) return false;
-    const [x, z] = PADS[padIndex];
+    const [x, z] = this.pads[padIndex];
     this.marbles -= cost;
     this.stats.spent += cost;
     this.towers.push({
@@ -236,8 +241,9 @@ export class Sim {
     if (def.unique && this.squads.some((s) => s.key === key)) return false;
     this.marbles -= cost;
     this.stats.spent += cost;
-    this.squads.push(this.makeSquad(postIndex, key, posts[postIndex]));
-    this.emit({ type: 'deploy', x: posts[postIndex].x, z: posts[postIndex].z, key });
+    const sq = this.makeSquad(postIndex, key, posts[postIndex]);
+    this.squads.push(sq);
+    this.emit({ type: 'deploy', x: posts[postIndex].x, z: posts[postIndex].z, key, sid: sq.id });
     return true;
   }
 
@@ -365,7 +371,7 @@ export class Sim {
   snapshot() {
     if (this.phase !== 'build' && this.phase !== 'draft') return null;
     return {
-      v: 1, seed: this.seed, difficulty: this.difficulty, wave: this.wave,
+      v: 1, seed: this.seed, difficulty: this.difficulty, map: this.mapKey, wave: this.wave,
       chestHp: this.chestHp, chestMax: this.chestMax, marbles: this.marbles,
       cards: [...this.cards], kills: this.kills, leaked: this.leaked,
       towers: this.towers.map((t) => ({ key: t.key, pad: t.pad, level: t.level, mode: t.mode })),
@@ -375,7 +381,7 @@ export class Sim {
   }
 
   static restore(path, snap, posts) {
-    const sim = new Sim(path, { seed: (snap.seed ?? 1) + snap.wave * 7919, difficulty: snap.difficulty });
+    const sim = new Sim(path, { seed: (snap.seed ?? 1) + snap.wave * 7919, difficulty: snap.difficulty, map: snap.map });
     for (const id of snap.cards) { sim.cards.push(id); applyCard(sim.mods, id); }
     sim.chestMax = snap.chestMax;
     sim.chestHp = snap.chestHp;
@@ -383,7 +389,7 @@ export class Sim {
     sim.kills = snap.kills || 0;
     sim.leaked = snap.leaked || 0;
     for (const t of snap.towers) {
-      const [x, z] = PADS[t.pad];
+      const [x, z] = this.pads[t.pad];
       sim.towers.push({ id: sim.nextId++, key: t.key, pad: t.pad, x, z, level: t.level, cd: 0, aim: 0, mode: t.mode || 'first', downT: 0, recoil: 0, windT: 0 });
     }
     for (const q of snap.squads) {
@@ -760,7 +766,7 @@ export class Sim {
           f.cd = 1 / this.mods.rangedRate;
           this.shots.push({
             x: f.x, y: 0.42, z: f.z, target: best, dmg: def.dps * mult, pierce: this.mods.pierce,
-            speed: def.shot.speed, splash: 0, arc: false, color: def.shot.color,
+            speed: def.shot.speed, splash: (def.splash || 0) * this.mods.splash, arc: !!def.splash, color: def.shot.color,
             kind: def.shot.kind, size: def.shot.size,
           });
           this.emit({ type: 'shoot', x: f.x, y: 0.42, z: f.z, ang: f.ang, kind: def.shot.kind, color: def.shot.color });
@@ -826,6 +832,35 @@ export class Sim {
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 5);
       if (t.downT > 0) { t.downT -= dt; continue; }
       const def = TOWERS[t.key];
+
+      // PULSE towers buy the OTHER currency (§3): seconds, not damage. No
+      // projectile and no chosen target — a periodic effect on everything in
+      // range. Jack shoves them back down the road they already walked; the
+      // Music Box sits them down where they stand (§12.7: sleep, not death).
+      if (def.pulse) {
+        const LP = LEVEL_SCALE[t.level - 1];
+        t.cd -= dt;
+        if (t.cd > 0) continue;
+        t.cd = 1 / (def.rate * LP.rate * this.mods.towerRate);
+        t.recoil = 1;
+        const pr = def.range * LP.range;
+        let hit = 0;
+        for (const e of this.enemies) {
+          if (e.dead || (e.flying && def.air !== true)) continue;
+          if (dist2(e.x, e.z, t.x, t.z) > pr * pr) continue;
+          hit++;
+          if (def.pulse.knock) {
+            // a boss shuffles; everything else gets shoved a real distance
+            e.d = Math.max(0, e.d - def.pulse.knock * LP.dmg * (e.def.boss ? 0.25 : 1));
+            if (e.blocker) this.releaseFrom(e);
+            e.reengage = Math.max(e.reengage, 0.5);
+          }
+          if (def.pulse.daze) e.daze = Math.max(e.daze, def.pulse.daze * (e.def.boss ? 0.3 : 1));
+          if (def.pulse.dmg) this.hurtEnemy(e, def.pulse.dmg * LP.dmg, 99, { color: def.tint, kind: 'pulse' });
+        }
+        if (hit) this.emit({ type: 'pulse', x: t.x, z: t.z, r: pr, key: t.key, color: def.tint });
+        continue;
+      }
       if (!def.dmg) continue;
 
       const L = LEVEL_SCALE[t.level - 1];

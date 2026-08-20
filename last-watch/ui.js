@@ -7,7 +7,7 @@
 // second copy of any stat anywhere in this file.
 // ============================================================
 
-import { TOWERS, SQUADS, TOWER_ORDER, SQUAD_ORDER, LEVEL_SCALE, WAVES, FACTIONS, DRAFT_AFTER, DIFFICULTY, HAND } from './data.js';
+import { TOWERS, SQUADS, TOWER_ORDER, SQUAD_ORDER, LEVEL_SCALE, WAVES, FACTIONS, DRAFT_AFTER, DIFFICULTY, HAND, MAPS, MAP_ORDER } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const hx = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -37,6 +37,25 @@ export function writeSave(snap) {
 export function initTitle({ onStart, onResume }) {
   const prefs = readPrefs();
   const save = readSave();
+  // pick the floor first, then the bedtime — the difficulty card is the button
+  // that actually starts the night, so the map has to be chosen by then.
+  let mapKey = MAP_ORDER.includes(prefs.lastMap) ? prefs.lastMap : 'playmat';
+  const maps = $('maps');
+  const paintMaps = () => {
+    maps.innerHTML = '';
+    for (const key of MAP_ORDER) {
+      const m = MAPS[key];
+      const el = document.createElement('button');
+      el.className = 'mapcard' + (key === mapKey ? ' sel' : '');
+      const b = (prefs.mapBests || {})[key];
+      el.innerHTML = `<h4>${m.name}</h4><p>${m.blurb}</p>` +
+        (b ? `<div class="best">${b.won ? '★ held' : `best: wave ${b.wave}`}</div>` : '');
+      el.onclick = () => { mapKey = key; writePrefs({ lastMap: key }); paintMaps(); };
+      maps.appendChild(el);
+    }
+  };
+  paintMaps();
+
   const diffs = $('diffs');
   diffs.innerHTML = '';
   for (const [key, d] of Object.entries(DIFFICULTY)) {
@@ -45,13 +64,14 @@ export function initTitle({ onStart, onResume }) {
     const best = (prefs.bests || {})[key];
     el.innerHTML = `<h4>${d.name}</h4><p>${d.blurb}</p>` +
       (best ? `<div class="best">${best.won ? '★ the night was won' : `best: wave ${best.wave}`}</div>` : '');
-    el.onclick = () => { $('title').classList.add('off'); onStart(key); };
+    el.onclick = () => { $('title').classList.add('off'); onStart(key, mapKey); };
     diffs.appendChild(el);
   }
   if (save) {
     const btn = $('resume-btn');
     btn.classList.add('on');
-    btn.textContent = `resume the night — wave ${save.wave + 1}, ${DIFFICULTY[save.difficulty].name}`;
+    btn.textContent = `resume the night — wave ${save.wave + 1}, ${DIFFICULTY[save.difficulty].name}` +
+      (save.map && MAPS[save.map] ? `, ${MAPS[save.map].name}` : '');
     btn.onclick = () => { $('title').classList.add('off'); onResume(save); };
   }
   $('howto-btn').onclick = () => $('howto').classList.add('on');
@@ -113,11 +133,34 @@ export function initUI(ctx) {
     ctx.hideRange();
   }
 
-  const statLine = (d) =>
-    (d.dmg ? `${d.dmg} dmg · ${d.rate}/s · range ${d.range}` :
-      d.aura ? `slows ${Math.round(d.aura.slow * 100)}% · range ${d.range}` :
-      d.boost ? `+${Math.round(d.boost.rate * 100)}% rate nearby` :
-      d.income ? `pays ${d.income}/wave` : '');
+// §12.11: every number on screen BEFORE purchase. A tower with no `dmg`
+  // used to fall through to an empty string — which is how the pulse towers
+  // shipped their first build looking like they did nothing at all.
+  const statLine = (d) => {
+    const bits = [];
+    if (d.dmg) bits.push(`${d.dmg} dmg · ${d.rate}/s`);
+    if (d.pulse) {
+      const p = [];
+      if (d.pulse.dmg) p.push(`${d.pulse.dmg} dmg`);
+      if (d.pulse.knock) p.push(`knocks back ${d.pulse.knock}`);
+      if (d.pulse.daze) p.push(`stops them ${d.pulse.daze}s`);
+      bits.push(`every ${(1 / d.rate).toFixed(1)}s: ${p.join(' · ')}`);
+    }
+    if (d.aura) bits.push(`slows ${Math.round(d.aura.slow * 100)}%`);
+    if (d.boost) bits.push(`+${Math.round(d.boost.rate * 100)}% rate nearby`);
+    if (d.income) bits.push(`pays ${d.income}/wave`);
+    if (d.range) bits.push(`range ${d.range}`);
+    if (d.splash) bits.push(`splash ${d.splash}`);
+    return bits.join(' · ');
+  };
+
+  // Twelve towers is too many for one flat list to stay readable, so the menu
+  // is grouped by what a thing is FOR. Derived, not authored: a new tower falls
+  // into the right group by its own fields.
+  const towerGroup = (d) => (d.pulse || d.aura ? 'control' : (d.boost || d.income) ? 'support' : 'guns');
+  const GROUP_LABEL = { guns: 'the guns', control: 'slow them down', support: 'support' };
+  const squadGroup = (d) => (d.blocks > 0 ? 'line' : d.heal ? 'support' : 'back');
+  const SQUAD_LABEL = { line: 'stand in the road', back: 'the back rank', support: 'support' };
 
   const airBadge = (d) =>
     d.air === 'only' ? '<span class="badge">AIR ONLY</span>'
@@ -127,8 +170,11 @@ export function initUI(ctx) {
   function showPadMenu(padIndex, sx, sy) {
     panelFor = { kind: 'pad', padIndex };
     let html = `<h3>empty pad</h3><div class="sub">a printed circle on the mat. build something on it.</div>`;
+    let lastGroup = null;
     for (const key of TOWER_ORDER) {
       const d = TOWERS[key];
+      const g = towerGroup(d);
+      if (g !== lastGroup) { html += `<div class="ghdr">${GROUP_LABEL[g]}</div>`; lastGroup = g; }
       const cost = sim.towerCost(key);
       const can = sim.marbles >= cost;
       html += `<button class="opt" data-key="${key}" ${can ? '' : 'disabled'}>
@@ -184,8 +230,11 @@ export function initUI(ctx) {
   function showPostMenu(postIndex, sx, sy) {
     panelFor = { kind: 'post', postIndex };
     let html = `<h3>rally post</h3><div class="sub">a chevron printed on the road. a squad deployed here stands IN the lane — blockers hold the line, the fallen stand back up between waves.</div>`;
+    let lastSG = null;
     for (const key of SQUAD_ORDER) {
       const d = SQUADS[key];
+      const sg = squadGroup(d);
+      if (sg !== lastSG) { html += `<div class="ghdr">${SQUAD_LABEL[sg]}</div>`; lastSG = sg; }
       const cost = sim.squadCost(key);
       const taken = d.unique && sim.squads.some((s) => s.key === key);
       const can = sim.marbles >= cost && !taken;
@@ -193,7 +242,7 @@ export function initUI(ctx) {
       html += `<button class="opt" data-key="${key}" ${can ? '' : 'disabled'}>
         <span class="dot" style="background:${hx(d.tint)}"></span>
         <span><span class="nm">${d.name}</span> <span class="badge g">${role.toUpperCase()}</span><br>
-        <span class="st">${d.n}× · ${d.hp} hp${d.dps ? ` · ${d.dps} dps` : ''}${taken ? ' · already out' : ''}</span></span>
+        <span class="st">${d.n}× · ${d.hp} hp${d.dps ? ` · ${d.dps} dps` : ''}${d.range > 1.8 ? ` · range ${d.range}` : ''}${d.vsArmor ? ` · ×${d.vsArmor.mult} vs plate` : ''}${d.splash ? ` · splash ${d.splash}` : ''}${taken ? ' · already out' : ''}</span></span>
         <span class="cost">${cost}</span></button>`;
     }
     openPanel(html, sx, sy);
@@ -247,6 +296,10 @@ export function initUI(ctx) {
     const bests = prefs.bests || {};
     const prev = bests[sim.difficulty] || { wave: 0, won: false };
     bests[sim.difficulty] = { wave: Math.max(prev.wave, sim.wave), won: prev.won || won };
+    const mapBests = { ...(readPrefs().mapBests || {}) };
+    const mprev = mapBests[sim.mapKey] || { wave: 0, won: false };
+    mapBests[sim.mapKey] = { wave: Math.max(mprev.wave, sim.wave), won: mprev.won || won };
+    writePrefs({ mapBests });
     writePrefs({ bests });
     $('end').classList.toggle('starry', won);   // "one line, lowercase, then the stars"
     $('end-title').textContent = won ? 'the night is over' : 'the chest is empty';

@@ -8,6 +8,10 @@
 
 **Difficulties:** early bedtime / lights out (default) / the longest night — numbers profiles in `data.js`, each shipped with a 12-seed harness gate (`node last-watch/harness.mjs all`).
 
+**Three mats:** the playmat (the baseline), the hallway runner (long straights — kinder) and the patchwork quilt (switchbacks — mean). Pick the floor, then the bedtime, on the title screen. Each ships with its own gate: `node last-watch/harness.mjs maps`.
+
+**12 towers, 11 squads.** Two towers are *pulse* towers — no projectile, a periodic effect on everything in range: Jack-in-the-Box knocks them back down the road, the Music Box sits them down. They buy seconds instead of damage.
+
 **Saves:** `lw-save` (run snapshot, written at every build phase and draft pick; cleared when the night ends) · `lw-prefs` (mute, per-difficulty bests). Resume from the title screen.
 
 **Share it live:** double-click `DEPLOY-LAST-WATCH.bat` at the workspace root after any update — it assembles `last-watch-deploy\`, pushes to `github.com/kylefriesmarketing/last-watch`, and enables Pages. The permanent link is **https://kylefriesmarketing.github.io/last-watch/**. (Connect GitHub to Claude in Settings → Connectors and future sessions can push updates themselves — zero clicks.)
@@ -16,7 +20,8 @@
 
 **Tests:**
 ```
-node last-watch/harness.mjs all      # 3 difficulties × 3 players × 12 seeds + pad-clearance audit
+node last-watch/harness.mjs all      # 3 difficulties × 4 players × 12 seeds + pad audit (all maps)
+node last-watch/harness.mjs maps     # every map × every profile, each with its own gate
 node last-watch/harness.mjs det      # determinism: same seed ⇒ identical run (108 pairs)
 node last-watch/harness.mjs gate     # regression: fingerprints vs baseline.json, fails on drift
 node last-watch/harness.mjs bless    # re-record baseline.json after an INTENDED tuning change

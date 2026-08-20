@@ -1,5 +1,5 @@
 {
- "stamped": "2026-08-19",
+ "stamped": "2026-08-20",
  "seeds": [
   1,
   2,
@@ -15,9 +15,9 @@
   12
  ],
  "source": {
-  "sim.js": "9720ab74",
-  "data.js": "bc59b92a",
-  "path.js": "e90fa5d5"
+  "sim.js": "05eafa82",
+  "data.js": "186de41a",
+  "path.js": "74c92868"
  },
  "runs": {
   "early/timid": {
@@ -93,6 +93,30 @@
     "d8b69648"
    ]
   },
+  "early/newtoys": {
+   "wins": 12,
+   "n": 12,
+   "chestMean": "22.3",
+   "clearMean": "20.0",
+   "leakHist": {
+    "8": 20,
+    "12": 28
+   },
+   "fps": [
+    "9da7691a",
+    "59f29595",
+    "c0352409",
+    "1ccc59dc",
+    "5b7b1257",
+    "aac87861",
+    "70efa03e",
+    "bba42609",
+    "5f1bbdc3",
+    "e15c0f69",
+    "19c7ae74",
+    "9e15c6a2"
+   ]
+  },
   "lights/timid": {
    "wins": 0,
    "n": 12,
@@ -166,6 +190,31 @@
     "061648e8",
     "4aa90962",
     "c710927b"
+   ]
+  },
+  "lights/newtoys": {
+   "wins": 12,
+   "n": 12,
+   "chestMean": "14.2",
+   "clearMean": "20.0",
+   "leakHist": {
+    "8": 20,
+    "10": 3,
+    "12": 51
+   },
+   "fps": [
+    "e9aa9a98",
+    "679fc6d9",
+    "68cdddb7",
+    "e578242a",
+    "89f42fb8",
+    "4557e627",
+    "b42c64b2",
+    "8fe9265b",
+    "bffbb4a0",
+    "0f8c107c",
+    "d4c51253",
+    "9fbcc5ca"
    ]
   },
   "longest/timid": {
@@ -247,6 +296,34 @@
     "cf129f22",
     "0c4400bf",
     "4fc8c8a3"
+   ]
+  },
+  "longest/newtoys": {
+   "wins": 11,
+   "n": 12,
+   "chestMean": "9.5",
+   "clearMean": "19.9",
+   "leakHist": {
+    "6": 1,
+    "8": 23,
+    "10": 33,
+    "12": 81,
+    "18": 1,
+    "20": 20
+   },
+   "fps": [
+    "ca66313f",
+    "23f1d7f3",
+    "dfc40fd7",
+    "b32f58de",
+    "d5b2e3a3",
+    "d4b19d13",
+    "b0976b5b",
+    "dfb06034",
+    "f447cf08",
+    "90ced649",
+    "721696f1",
+    "41450df2"
    ]
   }
  }

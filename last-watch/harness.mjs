@@ -5,6 +5,7 @@
 //   node harness.mjs mid 7           → one verbose run, per-wave table
 //   node harness.mjs sweep           → the tuning matrix (profiles × seeds), CSV-ish
 //   node harness.mjs all             → all 3 difficulties + their §14 gates
+//   node harness.mjs maps            → every map swept and gated (geometry ships measured)
 //   node harness.mjs det             → determinism: same seed ⇒ identical run
 //   node harness.mjs gate            → regression: fingerprints vs baseline.json
 //   node harness.mjs bless           → re-record the baseline after an intended change
@@ -21,15 +22,24 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Sim } from './sim.js';
-import { PADS, WAVES } from './data.js';
+import { PADS, WAVES, MAPS, MAP_ORDER } from './data.js';
 import { buildPath, postPositions, coverage } from './path.js';
 
-// THE REAL ROAD. The harness measures the same geometry the game ships:
-// same spline, same pads, same posts. (v1 used a straight-line stub, which
+// THE REAL ROADS. The harness measures the same geometry the game ships:
+// same splines, same pads, same posts. (v1 used a straight-line stub, which
 // silently put half the pads out of range and made timid collapse at wave 2
 // for reasons that had nothing to do with tuning. Geometry is not a detail.)
-const path = buildPath();
-const posts = postPositions(path);
+const MAPCACHE = {};
+function mapOf(key) {
+  if (!MAPCACHE[key]) {
+    const cfg = MAPS[key];
+    const p = buildPath(cfg.path);
+    MAPCACHE[key] = { key, cfg, path: p, posts: postPositions(p, cfg.posts), pads: cfg.pads };
+  }
+  return MAPCACHE[key];
+}
+const path = mapOf('playmat').path;   // kept: the §8 bands were measured here
+const posts = mapOf('playmat').posts;
 
 // Geometry audit, runs on every sweep: no pad may crowd the lane. This caught
 // five bad pads on 2026-08-16 (one visibly ON the road in a capture). Fail
@@ -37,14 +47,17 @@ const posts = postPositions(path);
 {
   const NEED = 2.60;
   const bad = [];
-  PADS.forEach(([x, z], i) => {
-    let min = 1e9;
-    for (let d = 0; d < path.total; d += 0.15) {
-      const p = path.at(d);
-      min = Math.min(min, Math.hypot(p.x - x, p.z - z));
-    }
-    if (min < NEED) bad.push(`pad ${i} (${x},${z}) clearance ${min.toFixed(2)}`);
-  });
+  for (const key of MAP_ORDER) {
+    const M = mapOf(key);
+    M.pads.forEach(([x, z], i) => {
+      let min = 1e9;
+      for (let d = 0; d < M.path.total; d += 0.15) {
+        const p = M.path.at(d);
+        min = Math.min(min, Math.hypot(p.x - x, p.z - z));
+      }
+      if (min < NEED) bad.push(`${key} pad ${i} (${x},${z}) clearance ${min.toFixed(2)}`);
+    });
+  }
   if (bad.length) { console.error('⚠️ PAD AUDIT FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 }
 
@@ -142,14 +155,31 @@ const PROFILE_DEFS = {
     // greedy drafts for damage: prefers a rules card if offered, else first
     draft: (offer) => (offer.find((c) => ['flak', 'overclock', 'firesupport'].includes(c.id)) || offer[0]).id,
   },
+  // Added with the second shelf of towers. Its ONLY job is to keep the new
+  // content honest: same skill tier as `mid`, different roster. If it wins far
+  // more than mid the new towers are underpriced; far less and they are traps.
+  // The three original profiles are deliberately untouched, so the §8 bands
+  // stay comparable to every battery ever run.
+  newtoys: {
+    cushion: 60, upgradeCushion: 140, readsPreview: true,
+    // ⚠️ the first draft of this list bought NO bank and NO tinker, and then
+    // 'proved' the new towers were weak (4/12 on longest, where income is cut).
+    // It was measuring a roster with no economy, not the towers. A fair test of
+    // new content still has to play the game properly.
+    towers: ['poptower', 'nest', 'bank', 'shredder', 'roost', 'jack', 'tinker', 'musicbox',
+      'nest', 'shredder', 'poptower', 'jack', 'musicbox', 'nest'],
+    squads: ['scouts', 'crossbows', 'paladin', 'grenadiers', 'archers', 'knights', 'hero'],
+    draft: (offer) => offer[0].id,
+  },
 };
 // each run gets a fresh copy — the preview logic mutates the tower queue
 const PROFILES = PROFILE_DEFS;
 const freshProfile = (name) => ({ ...PROFILE_DEFS[name], towers: [...PROFILE_DEFS[name].towers], squads: [...PROFILE_DEFS[name].squads] });
 
-function runOne(profileName, seed, verbose = false, difficulty = 'lights') {
+function runOne(profileName, seed, verbose = false, difficulty = 'lights', mapKey = 'playmat') {
   const P = freshProfile(profileName);
-  const sim = new Sim(path, { seed, difficulty });
+  const M = mapOf(mapKey);
+  const sim = new Sim(M.path, { seed, difficulty, map: mapKey });
   let bi = 0, si = 0, nextPad = 0, nextPost = 2;
 
   // Does the NEXT wave contain flyers? The real HUD shows the incoming wave
@@ -161,7 +191,7 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights') {
   const act = () => {
     // preview-reading: an air wave is coming and we have no real answer —
     // jump the roost to the front of the queue
-    if (P.readsPreview && nextWaveFlies() && !ownsAir() && nextPad < PADS.length) {
+    if (P.readsPreview && nextWaveFlies() && !ownsAir() && nextPad < M.pads.length) {
       if (sim.marbles >= sim.towerCost('roost') && sim.build(nextPad, 'roost')) {
         const qi = P.towers.indexOf('roost', bi);
         if (qi >= 0) P.towers.splice(qi, 1); // consumed from the queue
@@ -169,25 +199,25 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights') {
       }
     }
     // interleave: real players alternate — keep towers ahead of squads ~2:1
-    const wantSquad = si < P.squads.length && nextPost < posts.length
+    const wantSquad = si < P.squads.length && nextPost < M.posts.length
       && sim.squads.length * 2 < sim.towers.length + 1;
     if (wantSquad) {
       const key = P.squads[si];
       if (sim.marbles >= sim.squadCost(key) + P.cushion) {
-        if (sim.deploy(nextPost, key, posts)) { si++; nextPost++; return; }
+        if (sim.deploy(nextPost, key, M.posts)) { si++; nextPost++; return; }
       }
     }
-    if (bi < P.towers.length && nextPad < PADS.length) {
+    if (bi < P.towers.length && nextPad < M.pads.length) {
       const key = P.towers[bi];
       if (sim.marbles >= sim.towerCost(key) + P.cushion) {
         if (sim.build(nextPad, key)) { bi++; nextPad++; return; }
       }
     }
     // squads again if the tower queue is exhausted or unaffordable
-    if (si < P.squads.length && nextPost < posts.length) {
+    if (si < P.squads.length && nextPost < M.posts.length) {
       const key = P.squads[si];
       if (sim.marbles >= sim.squadCost(key) + P.cushion) {
-        if (sim.deploy(nextPost, key, posts)) { si++; nextPost++; return; }
+        if (sim.deploy(nextPost, key, M.posts)) { si++; nextPost++; return; }
       }
     }
     for (const t of sim.towers) {
@@ -224,7 +254,7 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights') {
     sim.events.length = 0;
   }
   const out = {
-    profile: profileName, seed, phase: sim.phase, wavesCleared: sim.wave,
+    profile: profileName, seed, map: mapKey, phase: sim.phase, wavesCleared: sim.wave,
     chest: sim.chestHp, chestMax: sim.chestMax, kills: sim.kills,
     leaked: sim.leaked, leaksAt, endMarbles: sim.marbles, cards: sim.cards,
     fp: hex(fp), waveFp,
@@ -238,8 +268,8 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights') {
   return out;
 }
 
-function avg(profileName, seeds, difficulty = 'lights') {
-  const runs = seeds.map((s) => runOne(profileName, s, false, difficulty));
+function avg(profileName, seeds, difficulty = 'lights', mapKey = 'playmat') {
+  const runs = seeds.map((s) => runOne(profileName, s, false, difficulty, mapKey));
   const wins = runs.filter((r) => r.phase === 'won');
   const hist = {};
   for (const r of runs) for (const [w, n] of Object.entries(r.leaksAt)) hist[w] = (hist[w] || 0) + n;
@@ -263,6 +293,33 @@ const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 if (a && PROFILES[a] && b) {
   runOne(a, parseInt(b, 10), true);
+} else if (a === 'maps') {
+  // Every map ships with its own sweep or it does not ship (§14's law, applied
+  // to geometry instead of difficulty). playmat is the measured baseline; a new
+  // floor has to be winnable by a competent player and losable by a timid one,
+  // or it is decoration.
+  const t0 = Date.now();
+  console.log(`LAST WATCH map sweep · ${MAP_ORDER.length} maps × ${Object.keys(PROFILES).length} profiles × ${SEEDS.length} seeds · lights-out\n`);
+  let allPass = true;
+  for (const key of MAP_ORDER) {
+    const M = mapOf(key);
+    console.log(`— ${key.toUpperCase()} — "${M.cfg.name}" · road ${M.path.total.toFixed(0)} long · ${M.pads.length} pads`);
+    const rs = {};
+    for (const p of Object.keys(PROFILES)) {
+      const r = avg(p, SEEDS, 'lights', key);
+      rs[p] = r;
+      const hist = Object.entries(r.leakHist).map(([w, n]) => `w${w}:-${n}`).join(' ') || 'clean';
+      console.log(`${p.padEnd(8)} winrate ${r.wins}/${r.n}  chest μ${r.chestMean} [${r.chestMin}–${r.chestMax}]  clears μ${r.clearMean}`);
+      console.log(`         leaks: ${hist}`);
+    }
+    // the floor has to argue with the player in both directions
+    const ok = rs.timid.wins <= 3 && rs.mid.wins >= 9 && rs.greedy.wins >= 9;
+    allPass = allPass && ok;
+    console.log(`  gate (timid struggles · mid and greedy win): ${ok ? '✅ PASS' : '❌ FAIL'}\n`);
+  }
+  console.log(`wall: ${Date.now() - t0}ms`);
+  if (!allPass) process.exitCode = 1;
+
 } else if (a === 'det') {
   // ---- DETERMINISM PROOF (Invariant #1) ----
   // The bible's standing law is "any sim change ships with same seed => identical
@@ -400,6 +457,7 @@ wall: ${Date.now() - t0}ms`);
   console.log(`end-marble pileups are a scripted-player artifact (finite shopping lists); judge economy by winrate bands, not bank totals.`);
 } else {
   console.log('usage: node harness.mjs [timid|mid|greedy seed] | [sweep] | [all]');
+  console.log('       node harness.mjs maps         — every map × every profile, with its own gate');
   console.log('       node harness.mjs det [seed]   — same seed ⇒ identical run (Invariant #1)');
   console.log('       node harness.mjs gate         — fingerprint vs baseline.json, fails on drift');
   console.log('       node harness.mjs bless        — re-record baseline.json after an INTENDED change');

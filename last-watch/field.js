@@ -15,8 +15,14 @@ export { buildPath, postPositions };
 
 // Matching the authored Age of Toys playmat art, sampled straight off the
 // texture so a new mat sits in the same world as the old ones.
-const FELT      = '#84b04c';
-const FELT_DARK = '#6f9a3d';
+const FELT_BASE      = '#84b04c';
+const FELT_DARK_BASE = '#6f9a3d';
+// darken/lighten a 0xRRGGBB by a fraction, for per-map felt
+function shade(hex, f) {
+  const r = (hex >> 16) & 255, g = (hex >> 8) & 255, b = hex & 255;
+  const m = (v) => Math.max(0, Math.min(255, Math.round(v * (1 + f))));
+  return '#' + ((m(r) << 16) | (m(g) << 8) | m(b)).toString(16).padStart(6, '0');
+}
 const ROAD      = '#f5e6ca';
 const ROAD_EDGE = '#d9c49c';
 const POND      = '#71afd6';
@@ -143,7 +149,13 @@ function mulberry(seed) {
   };
 }
 
-export function makeMatTexture(path) {
+// cfg = a MAPS entry: { pads, posts, felt }. Defaults keep every old call
+// site (and the playmat) behaving exactly as before there were three mats.
+export function makeMatTexture(path, cfg = {}) {
+  const pads = cfg.pads || PADS;
+  const postFracs = cfg.posts || POSTS;
+  const FELT = cfg.felt !== undefined ? '#' + cfg.felt.toString(16).padStart(6, '0') : FELT_BASE;
+  const FELT_DARK = cfg.felt !== undefined ? shade(cfg.felt, -0.16) : FELT_DARK_BASE;
   const cv = document.createElement('canvas');
   cv.width = cv.height = TEX;
   const ctx = cv.getContext('2d');
@@ -179,7 +191,7 @@ export function makeMatTexture(path) {
 
   // printed build pads: a dashed ring with a cross-hair, like a instruction
   // diagram telling a child where the buildings go
-  for (const [x, z] of PADS) {
+  for (const [x, z] of pads) {
     ctx.save();
     ctx.translate(cx(x), cy(z));
     ctx.strokeStyle = 'rgba(255,255,255,0.38)';
@@ -208,7 +220,7 @@ export function makeMatTexture(path) {
   }
 
   // rally chevrons printed into the road surface
-  for (const t of POSTS) {
+  for (const t of postFracs) {
     const p = path.at(t * path.total);
     ctx.save();
     ctx.translate(cx(p.x), cy(p.z));
@@ -235,7 +247,7 @@ export function makeMatTexture(path) {
     }
     return false;
   };
-  const onPad = (x, z) => PADS.some(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 < 2.4 ** 2);
+  const onPad = (x, z) => pads.some(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 < 2.4 ** 2);
   let placed = 0, guard = 0;
   while (placed < 46 && guard++ < 4000) {
     const x = (rnd() - 0.5) * (MAT - 3.4);
@@ -275,10 +287,10 @@ export function makeMatTexture(path) {
 }
 
 // ---------------- assembled field ----------------
-export function makeField(path, renderer) {
+export function makeField(path, renderer, cfg = {}) {
   const group = new THREE.Group();
 
-  const tex = makeMatTexture(path);
+  const tex = makeMatTexture(path, cfg);
   if (renderer) tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
   // A mat is fabric: rough, no specular, and it should take shadow crisply.

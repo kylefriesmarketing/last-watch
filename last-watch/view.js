@@ -16,7 +16,7 @@ import { Sim } from './sim.js';
 import { buildPath } from './path.js';
 import { makeField, padPositions } from './field.js';
 import { loadModels, loadProps, cloneSkinned } from './lib.js';
-import { UNIT_MANIFEST, PROP_MANIFEST, TOWERS, SQUADS, PADS, WAVES, POSTS, POSTS_EXTRA, HAND } from './data.js';
+import { UNIT_MANIFEST, PROP_MANIFEST, TOWERS, SQUADS, PADS, WAVES, POSTS, POSTS_EXTRA, HAND, MAPS } from './data.js';
 import { Post } from './post.js';
 import { VFX } from './vfx.js';
 import { SFX } from './sfx.js';
@@ -95,16 +95,39 @@ addEventListener('resize', () => {
 });
 
 // ---------------- world ----------------
-const path = buildPath();
-const pads = padPositions();
-const field = makeField(path, renderer);
+// There are three floors now, so the world is REBUILDABLE. It is built once at
+// module load (the playmat, so boot and the title screen have a room to stand
+// in) and rebuilt by useMap() the moment the player picks a different one.
+// These are `let` on purpose: every closure below reads the binding, not a
+// captured object, so a rebuild is seen everywhere without rewiring.
+let MAPKEY = 'playmat';
+let path = buildPath(MAPS.playmat.path);
+let pads = MAPS.playmat.pads.map(([x, z]) => ({ x, z }));
+let field = makeField(path, renderer, MAPS.playmat);
 scene.add(field.group);
 
 // posts are MUTABLE: the Forward Post card reveals real spots (POSTS_EXTRA)
-const posts = POSTS.map((t) => {
+let posts = MAPS.playmat.posts.map((t) => {
   const p = path.at(t * path.total);
   return { x: p.x, z: p.z, ang: p.ang, t };
 });
+
+function useMap(key) {
+  const k = MAPS[key] ? key : 'playmat';
+  MAPKEY = k;
+  const cfg = MAPS[k];
+  path = buildPath(cfg.path);
+  pads = cfg.pads.map(([x, z]) => ({ x, z }));
+  posts = cfg.posts.map((t) => {
+    const p = path.at(t * path.total);
+    return { x: p.x, z: p.z, ang: p.ang, t };
+  });
+  scene.remove(field.group);
+  field = makeField(path, renderer, cfg);
+  scene.add(field.group);
+  // the chest is placed during boot, before a map is chosen — move it
+  if (chestMesh) { const e = path.at(path.total); chestMesh.position.set(e.x, 0, e.z + 1.2); }
+}
 const extraPostMarkers = [];
 
 const params = new URLSearchParams(location.search);
@@ -328,7 +351,12 @@ function onEvent(e) {
       fx.puff(e.x, 0.5, e.z);
       break;
     case 'deploy': case 'dominoes': {
-      const s = sim.squads[sim.squads.length - 1];
+      // ⚠️ this used to take sim.squads[last] and hope. It holds for one click per
+      // frame, which is all the UI can do — but deploy TWO in a single frame and
+      // the last squad got every view while the others rendered nothing at all
+      // (seen while testing four squads in one tick). The event names its squad.
+      const s = e.sid != null ? sim.squads.find((q) => q.id === e.sid) : sim.squads[sim.squads.length - 1];
+      if (!s) break;
       for (const f of s.figs) {
         const v = unitView(SQUADS[s.key].model);
         v.root.position.set(f.x, 0, f.z);
@@ -941,12 +969,14 @@ function autoAct() {
 }
 
 // ---------------- the game proper ----------------
-function startGame(diffKey, resumeSnap = null) {
+function startGame(diffKey, mapKey = 'playmat', resumeSnap = null) {
+  useMap(resumeSnap ? (resumeSnap.map || 'playmat') : mapKey);
   sim = resumeSnap
     ? Sim.restore(path, resumeSnap, posts)
     : new Sim(path, {
         seed: parseInt(params.get('seed') || String(1 + Math.floor(Math.random() * 999983)), 10),
         difficulty: diffKey,
+        map: MAPKEY,
       });
   if (resumeSnap) addExtraPosts(); // restored cards may include Forward Post
 
@@ -1109,8 +1139,8 @@ const bootMsg = document.getElementById('boot-msg');
   } else {
     document.getElementById('title').classList.remove('off');
     initTitle({
-      onStart: (diffKey) => startGame(diffKey),
-      onResume: (snap) => startGame(null, snap),
+      onStart: (diffKey, mapKey) => startGame(diffKey, mapKey),
+      onResume: (snap) => startGame(snap.difficulty, snap.map || 'playmat', snap),
     });
   }
 })().catch((err) => {
