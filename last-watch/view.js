@@ -128,6 +128,7 @@ const towerViews = new Map();
 const squadViews = new Map();
 const shotViews = new Map();
 const dying = [];
+const fallen = [];   // where the Forgotten went down -- the ending gathers them
 const zaps = [];
 const windKeys = new Map(); // tower id -> { group, t }
 let marbleMesh = null;
@@ -507,6 +508,10 @@ function sync(dt) {
     const e = v.e;
     if (e.dead) {
       enemyViews.delete(id);
+      // §15 needs Forgotten ON THE ROAD to gather at the end. Their views are
+      // recycled seconds after they fall, so remember where each one went down.
+      fallen.push({ key: e.key, x: e.x, z: e.z });
+      if (fallen.length > 40) fallen.shift();
       dying.push({ root: v.root, t: 0, spin: ((id % 5) - 2) * 1.2 });
       continue;
     }
@@ -617,10 +622,116 @@ function sync(dt) {
   fx.update(dt);
 }
 
+// ---------------- THE SHELF (§15) ----------------
+// "set them on the shelf beside the loved toys. The King goes in the middle."
+// A plank on the far wall, clear of the bed (which sits around -20,-18).
+// Built once and hidden; the lamp coming on is what reveals it.
+const SHELF = { x: 11, y: 5.0, z: -19, len: 13, top: 5.28 };
+const LOVED = ['knight', 'bear', 'archer', 'soldier'];   // the toys that were kept
+let shelfGroup = null;
+function makeShelf() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xc99a5b, roughness: 0.85 });
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(SHELF.len, 0.42, 2.4), wood);
+  plank.castShadow = true; plank.receiveShadow = true;
+  g.add(plank);
+  for (const s of [-1, 1]) {
+    const br = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.5, 2.4), wood);
+    br.position.set(s * (SHELF.len / 2 - 1.2), -0.95, 0);
+    br.castShadow = true;
+    g.add(br);
+  }
+  // the loved toys are already up there -- they were never in doubt
+  LOVED.forEach((key, i) => {
+    const v = unitView(key, 1);
+    v.root.position.set(-5.4 + i * 1.3, 0.21, 0);
+    v.root.rotation.y = Math.PI;          // facing the room
+    g.add(v.root);
+  });
+  const wall = new THREE.Mesh(
+    new THREE.PlaneGeometry(74, 30),
+    // the lamp sits BEHIND this wall (z -18), so it never lights the face the
+    // camera sees — the colour has to carry it, or the shelf hangs in a void.
+    new THREE.MeshStandardMaterial({ color: 0x7f6f89, roughness: 1 })
+  );
+  wall.position.set(-SHELF.x, 30 / 2 - SHELF.y, -1.5);  // stands on the floor
+  wall.receiveShadow = true;
+  g.add(wall);
+  g.position.set(SHELF.x, SHELF.y, SHELF.z);
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+// world position of a shelf slot (dx = offset along the plank)
+const shelfSlot = (dx) => new THREE.Vector3(SHELF.x + dx, SHELF.top, SHELF.z);
+
 // ---------------- the endings (§15, staged) ----------------
+// The win is the whole point of the game, so it is a real sequence and not a
+// caption: they stop -> the lamp comes on -> the shelf -> both hands carry the
+// Forgotten up out of the road -> the King goes in the middle -> the music box
+// finally resolves. Everything here is VIEW-ONLY; the sim is already over.
+const CAM_HOME = new THREE.Vector3(0, 31, 37);
+const CAM_LOOK_HOME = new THREE.Vector3(0, 0, 1.8);
+const CAM_END = new THREE.Vector3(7, 15.5, 13);        // the slow pull
+const CAM_LOOK_END = new THREE.Vector3(9.5, 4.7, -14);  // ...settling on the shelf
+const CAM_FLOOR = new THREE.Vector3(0, 5.5, 27);     // the loss: from the floor
+const CAM_LOOK_FLOOR = new THREE.Vector3(0, 1.2, 6);
+const ease = (u) => u * u * (3 - 2 * u);              // smoothstep
+const camLook = new THREE.Vector3();
+
+// Build the procession: who gets carried up, in what order, by which hand.
+// The King is always last and always goes to the middle.
+function buildGather() {
+  const seen = new Set();
+  const picks = [];
+  for (let i = fallen.length - 1; i >= 0 && picks.length < 5; i--) {
+    const f = fallen[i];
+    if (f.key === 'forgottenking' || seen.has(f.key)) continue;
+    seen.add(f.key); picks.push(f);
+  }
+  // a clean run may not have left five bodies in reach -- the road is never
+  // empty at the end, so top up along it. (§15 gathers the Forgotten, plural.)
+  while (picks.length < 5) {
+    const p = path.at(path.total * (0.24 + picks.length * 0.11));
+    picks.push({ key: 'forgotten', x: p.x, z: p.z });
+  }
+  const kp = path.at(path.total * 0.78);
+  picks.push({ key: 'forgottenking', x: kp.x, z: kp.z });
+
+  const LAST = picks.length - 1;
+  return picks.map((f, i) => {
+    const king = i === LAST;
+    const v = unitView(f.key, king ? 1.15 : 1);
+    v.root.position.set(f.x, 0, f.z);
+    v.root.rotation.z = (Math.PI / 2) * (i % 2 ? 1 : -1);  // toppled where it fell
+    v.root.rotation.y = i * 1.1;
+    scene.add(v.root);
+    // loved toys hold -8.6..-3.5; the King takes the middle; the rest fan right
+    const dx = king ? 0 : 1.5 + (i % 5) * 1.05;
+    return { v, from: v.root.position.clone(), slot: shelfSlot(dx), king, tilt: v.root.rotation.z, t0: 2.4 + i * 1.55 };
+  });
+}
+
 function startCine(mode) {
-  cine = { mode, t: 0 };
+  cine = { mode, t: 0, gather: null, resolved: false, shown: false };
   uiState.armed = null;
+  camera.position.copy(CAM_HOME);
+  camLook.copy(CAM_LOOK_HOME);
+  if (mode === 'win') {
+    if (!shelfGroup) shelfGroup = makeShelf();
+    cine.gather = buildGather();
+    hand.scale.setScalar(2.3); hand2.scale.setScalar(2.3);
+    // they stop, all at once, the way toys do when a grown-up opens the door
+    for (const [, v] of enemyViews) if (v.mixer) v.mixer.timeScale = 0;
+  }
+}
+
+// the music box resolves its tune for the first time all night (§13/§15)
+function musicResolve() {
+  const N = { G3: 196.00, B3: 246.94, D4: 293.66, C4: 261.63, E4: 329.63, G4: 392.00, C5: 523.25 };
+  const seq = [[N.G3, 0.0, 0.13], [N.B3, 0.42, 0.12], [N.D4, 0.84, 0.12],
+  [N.C4, 1.35, 0.16], [N.E4, 1.62, 0.14], [N.G4, 1.89, 0.13], [N.C5, 2.20, 0.17]];
+  for (const [f, when, gain] of seq) sfx.pluck(f, { gain, when, dur: f > 300 ? 2.6 : 3.4 });
 }
 function stepCine(dt) {
   cine.t += dt;
@@ -632,26 +743,68 @@ function stepCine(dt) {
     hemi.intensity = 0.75 + k * 0.4;
     scene.fog.color.lerpColors(new THREE.Color(0x1a1430), new THREE.Color(0x584f74), k);
     scene.background = scene.fog.color;
-    // two hands descend over the road and gather the forgotten
-    if (t > 1.2 && t < 3.6) {
-      const f = (t - 1.2) / 2.4;
-      const dip = Math.sin(f * Math.PI);
-      const pA = path.at(path.total * 0.35);
-      const pB = path.at(path.total * 0.6);
-      hand.visible = hand2.visible = true;
-      hand.position.set(pA.x, 8 - dip * 7.2, pA.z);
-      hand2.position.set(pB.x, 8 - dip * 7.2, pB.z);
-      hand2.rotation.y = Math.PI;
-    } else if (t >= 3.6) { hand.visible = hand2.visible = false; }
-    if (t > 4.2) { ui.showEnd(true); cine = null; }
+    if (shelfGroup) shelfGroup.visible = t > 1.4;
+
+    // one slow camera pull, running under the whole gathering
+    const cu = ease(Math.min(1, Math.max(0, (t - 0.8) / 9.5)));
+    camera.position.lerpVectors(CAM_HOME, CAM_END, cu);
+    camLook.lerpVectors(CAM_LOOK_HOME, CAM_LOOK_END, cu);
+    camera.lookAt(camLook);
+
+    // both hands -- the only time you see two -- carry them up to the shelf
+    hand.visible = hand2.visible = false;
+    for (let i = 0; i < cine.gather.length; i++) {
+      const g = cine.gather[i];
+      const u = t - g.t0;
+      if (u < 0) continue;
+      const h = i % 2 ? hand2 : hand;         // hands alternate down the line
+      const toy = g.v.root;
+      if (u > 3.0) {                          // set down, and left there
+        toy.position.copy(g.slot); toy.rotation.set(0, Math.PI, 0);
+        continue;
+      }
+      const reach = g.from.clone(); reach.y += 0.75;
+      if (u < 0.75) {                         // descend to the fallen toy
+        const f = ease(u / 0.75);
+        h.visible = true;
+        h.position.set(reach.x, 13 - f * (13 - reach.y), reach.z);
+        h.rotation.y = i % 2 ? Math.PI : 0.2;
+      } else if (u < 2.35) {                  // lift and carry to the slot
+        const f = ease((u - 0.75) / 1.6);
+        const arc = Math.sin(f * Math.PI) * 3.2;   // a gentle lift, not a crane
+        h.visible = true;
+        h.position.set(
+          reach.x + (g.slot.x - reach.x) * f,
+          reach.y + (g.slot.y + 0.75 - reach.y) * f + arc,
+          reach.z + (g.slot.z - reach.z) * f
+        );
+        toy.position.set(h.position.x, h.position.y - 0.72, h.position.z);
+        // it rights itself on the way up -- nothing goes on the shelf sideways
+        toy.rotation.z = g.tilt * (1 - f);
+        toy.rotation.y += (Math.PI - toy.rotation.y) * f * 0.35;
+      } else {                                // let go, withdraw
+        const f = ease((u - 2.35) / 0.65);
+        toy.position.copy(g.slot); toy.rotation.set(0, Math.PI, 0);
+        h.visible = f < 0.98;
+        h.position.set(g.slot.x, g.slot.y + 0.75 + f * 9, g.slot.z);
+      }
+    }
+
+    if (!cine.resolved && t > 11.6) { cine.resolved = true; musicResolve(); }
+    if (!cine.shown && t > 13.6) { cine.shown = true; hand.visible = hand2.visible = false; ui.showEnd(true); cine = null; }
   } else {
-    // first light under the curtains
-    const k = Math.min(1, t / 2.0);
+    if (shelfGroup) shelfGroup.visible = false;   // the shelf belongs to the win
+    // the same room, from the floor: first light under the curtains
+    const k = Math.min(1, t / 2.4);
     lamp.intensity = 1.6 - k * 1.15;
     moon.intensity = 0.35 + k * 0.4;
     scene.fog.color.lerpColors(new THREE.Color(0x1a1430), new THREE.Color(0x2a3448), k);
     scene.background = scene.fog.color;
-    if (t > 2.6) { ui.showEnd(false); cine = null; }
+    const cu = ease(Math.min(1, t / 3.4));
+    camera.position.lerpVectors(CAM_HOME, CAM_FLOOR, cu);
+    camLook.lerpVectors(CAM_LOOK_HOME, CAM_LOOK_FLOOR, cu);
+    camera.lookAt(camLook);
+    if (t > 4.0) { ui.showEnd(false); cine = null; }
   }
 }
 
@@ -892,6 +1045,17 @@ function startGame(diffKey, resumeSnap = null) {
       return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
     },
     shot: () => renderer.domElement.toDataURL('image/jpeg', 0.85),
+    // The Browser pane never composites this page, so its canvas is 0x0 and the
+    // built-in screenshot tools time out. This handle lets a session size the
+    // renderer itself, render, and toDataURL IN ONE TASK (a WebGL buffer is only
+    // cleared on composite) — the one way to actually LOOK at this game.
+    gl: () => ({ renderer, camera, scene, post, THREE }),
+    resize: (w, h) => {
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      post.setSize();
+      return { w: renderer.domElement.width, h: renderer.domElement.height };
+    },
   };
   window.__lwReady = true;
 }

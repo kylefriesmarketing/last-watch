@@ -4,6 +4,10 @@
 //   node harness.mjs                 → 3 profiles × 6 seeds, summary + histograms
 //   node harness.mjs mid 7           → one verbose run, per-wave table
 //   node harness.mjs sweep           → the tuning matrix (profiles × seeds), CSV-ish
+//   node harness.mjs all             → all 3 difficulties + their §14 gates
+//   node harness.mjs det             → determinism: same seed ⇒ identical run
+//   node harness.mjs gate            → regression: fingerprints vs baseline.json
+//   node harness.mjs bless           → re-record the baseline after an intended change
 //
 // House law: single-seed balance data is noise. Every tuning conclusion in the
 // bible cites the AVG block this file prints, n ≥ 4.
@@ -14,6 +18,8 @@
 // the wave is mistuned. That asymmetry is deliberate.
 // ============================================================
 
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Sim } from './sim.js';
 import { PADS, WAVES } from './data.js';
 import { buildPath, postPositions, coverage } from './path.js';
@@ -40,6 +46,73 @@ const posts = postPositions(path);
     if (min < NEED) bad.push(`pad ${i} (${x},${z}) clearance ${min.toFixed(2)}`);
   });
   if (bad.length) { console.error('⚠️ PAD AUDIT FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
+}
+
+// ---------------- FINGERPRINTS (§11's "next tools to add") ----------------
+// A run's fingerprint is a rolling 32-bit hash of everything the sim can be
+// OBSERVED to do: entity positions, hp, cooldowns, the bank, the chest. Two
+// runs of one seed must produce the same number, or the sim stopped being
+// deterministic (Invariant #1) and every balance number in the bible is void.
+//
+// Why observable state and not the RNG cursor: `rand` is a closure and its
+// counter is private, and a divergence that never reaches state is not a
+// divergence that matters. The happy consequence is that this needed ZERO
+// changes inside sim.js — the referee stays outside the thing it referees.
+const H0 = 2166136261;
+const hnum = (h, v) => {
+  const n = ((v || 0) * 4096) | 0;   // quantise to an int; ints stay exact
+  h = Math.imul(h ^ (n & 0xffff), 16777619) >>> 0;
+  return Math.imul(h ^ ((n >>> 16) & 0xffff), 16777619) >>> 0;
+};
+const hstr = (h, v) => {
+  const t = String(v == null ? '' : v);
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619) >>> 0;
+  return h;
+};
+const hex = (h) => (h >>> 0).toString(16).padStart(8, '0');
+
+// Fold one snapshot of the whole board into the rolling hash. Array order is
+// the sim's own and therefore deterministic — do not sort here, sorting would
+// HIDE an ordering bug, which is exactly the kind this tool exists to catch.
+function fold(h, sim) {
+  h = hstr(h, sim.phase);
+  h = hnum(h, sim.wave); h = hnum(h, sim.chestHp); h = hnum(h, sim.marbles);
+  h = hnum(h, sim.kills); h = hnum(h, sim.leaked); h = hnum(h, sim.nextId);
+  h = hnum(h, sim.hand.flick); h = hnum(h, sim.hand.wind); h = hnum(h, sim.hand.dominoes);
+  for (const t of sim.towers) {
+    h = hstr(h, t.key); h = hnum(h, t.id); h = hnum(h, t.level); h = hnum(h, t.cd);
+    h = hnum(h, t.aim); h = hnum(h, t.downT); h = hstr(h, t.mode);
+  }
+  for (const q of sim.squads) {
+    h = hstr(h, q.key); h = hnum(h, q.id); h = hnum(h, q.post);
+    for (const f of q.figs) {
+      h = hnum(h, f.id); h = hnum(h, f.hp); h = hnum(h, f.x); h = hnum(h, f.z);
+      h = hnum(h, f.cd); h = hnum(h, f.sleep); h = hstr(h, f.state); h = hnum(h, f.dead ? 1 : 0);
+    }
+  }
+  for (const e of sim.enemies) {
+    h = hstr(h, e.key); h = hnum(h, e.id); h = hnum(h, e.d); h = hnum(h, e.lat);
+    h = hnum(h, e.hp); h = hnum(h, e.x); h = hnum(h, e.z); h = hnum(h, e.y);
+    h = hnum(h, e.cd); h = hnum(h, e.slow); h = hnum(h, e.vuln); h = hnum(h, e.haste);
+    h = hnum(h, e.daze); h = hnum(h, e.blocker ? e.blocker.id : 0); h = hnum(h, e.dead ? 1 : 0);
+  }
+  for (const p of sim.shots) {
+    h = hnum(h, p.x); h = hnum(h, p.y); h = hnum(h, p.z);
+    h = hnum(h, p.dmg); h = hnum(h, p.target ? p.target.id : 0);
+  }
+  for (const c of sim.cards) h = hstr(h, c);
+  return h;
+}
+
+// Source stamp — when a fingerprint moves, this says WHICH file moved it.
+// (fileURLToPath, never URL.pathname: the workspace path has a space. §9.)
+function sourceStamp() {
+  const out = {};
+  for (const f of ['sim.js', 'data.js', 'path.js']) {
+    try { out[f] = hex(hstr(H0, readFileSync(fileURLToPath(new URL('./' + f, import.meta.url)), 'utf8'))); }
+    catch { out[f] = 'missing'; }
+  }
+  return out;
 }
 
 // ---------------- the three players ----------------
@@ -127,17 +200,23 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights') {
   const leaksAt = {}; // wave -> hearts lost that wave
   let prevChest = sim.chestHp;
   let waveNow = 1;
+  let fp = H0, fpTick = 0;
+  const waveFp = {};
   while (sim.phase !== 'won' && sim.phase !== 'lost' && simSeconds < 3600) {
     if (sim.phase === 'draft') sim.takeCard(P.draft(sim.offer));
     if (sim.phase === 'build') { act(); act(); sim.phaseT = Math.min(sim.phaseT, 0.5); }
     sim.update(1 / 30);
     simSeconds += 1 / 30;
+    // 5 Hz sampling is plenty: a divergence persists, so it is caught within
+    // 0.2 sim-seconds of appearing, and the sweep pays under a second for it.
+    if (++fpTick % 6 === 0) fp = fold(fp, sim);
     for (const e of sim.events) {
       if (e.type === 'wavestart') { waveNow = e.wave; }
       if (e.type === 'leak') {
         leaksAt[waveNow] = (leaksAt[waveNow] || 0) + e.cost;
       }
       if (e.type === 'waveend') {
+        waveFp[e.wave] = hex(fold(fp, sim));   // per-wave, so a mismatch names the wave
         waves.push({ wave: e.wave, chest: sim.chestHp, marbles: sim.marbles, towers: sim.towers.length, squads: sim.squads.length });
         prevChest = sim.chestHp;
       }
@@ -148,6 +227,7 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights') {
     profile: profileName, seed, phase: sim.phase, wavesCleared: sim.wave,
     chest: sim.chestHp, chestMax: sim.chestMax, kills: sim.kills,
     leaked: sim.leaked, leaksAt, endMarbles: sim.marbles, cards: sim.cards,
+    fp: hex(fp), waveFp,
     simSeconds: Math.round(simSeconds), waves,
   };
   if (verbose) {
@@ -183,6 +263,106 @@ const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 if (a && PROFILES[a] && b) {
   runOne(a, parseInt(b, 10), true);
+} else if (a === 'det') {
+  // ---- DETERMINISM PROOF (Invariant #1) ----
+  // The bible's standing law is "any sim change ships with same seed => identical
+  // run". Until now that was an honour system: nothing could actually check it.
+  // This runs every (difficulty x profile x seed) TWICE and compares fingerprints.
+  const t0 = Date.now();
+  const seeds = b ? [parseInt(b, 10)] : SEEDS;
+  let pairs = 0, bad = 0;
+  console.log(`LAST WATCH determinism · ${seeds.length} seeds × 3 profiles × 3 difficulties, each run twice
+`);
+  for (const d of ['early', 'lights', 'longest']) {
+    for (const p of Object.keys(PROFILES)) {
+      const marks = [];
+      for (const seed of seeds) {
+        const A = runOne(p, seed, false, d), B = runOne(p, seed, false, d);
+        pairs++;
+        if (A.fp === B.fp) { marks.push('·'); continue; }
+        bad++; marks.push('✗');
+        const w = Object.keys(A.waveFp).find((k) => A.waveFp[k] !== B.waveFp[k]);
+        console.log(`  ❌ ${d}/${p} seed ${seed}: ${A.fp} ≠ ${B.fp}` +
+          (w ? ` — first diverged at wave ${w}` : ' — diverged before wave 1'));
+      }
+      console.log(`  ${d.padEnd(7)} ${p.padEnd(7)} ${marks.join('')}`);
+    }
+  }
+  console.log(`
+${pairs} pairs · ${bad === 0 ? '✅ DETERMINISTIC — same seed ⇒ identical run'
+    : `❌ ${bad} NON-DETERMINISTIC`} · ${Date.now() - t0}ms`);
+  if (bad) process.exitCode = 1;
+
+} else if (a === 'gate' || a === 'bless') {
+  // ---- THE REGRESSION GATE (§11) ----
+  // The sweep's gates prove the game is still PLAYABLE. This proves it is still
+  // THE SAME GAME. Fingerprints are exact, so an unintended tuning edit cannot
+  // hide inside a band that happens to still pass — the w12 leak histogram can
+  // double while "mid 12/12" stays green. When a change IS intended: read the
+  // diff this prints, then bless it.
+  const BASE = fileURLToPath(new URL('./baseline.json', import.meta.url));
+  const t0 = Date.now();
+  const now = { stamped: new Date().toISOString().slice(0, 10), seeds: SEEDS, source: sourceStamp(), runs: {} };
+  for (const d of ['early', 'lights', 'longest']) {
+    for (const p of Object.keys(PROFILES)) {
+      const r = avg(p, SEEDS, d);
+      now.runs[`${d}/${p}`] = {
+        wins: r.wins, n: r.n, chestMean: r.chestMean, clearMean: r.clearMean,
+        leakHist: r.leakHist, fps: r.runs.map((x) => x.fp),
+      };
+    }
+  }
+  const cells = Object.keys(now.runs);
+  if (a === 'bless') {
+    writeFileSync(BASE, JSON.stringify(now, null, 1));
+    console.log(`baseline blessed → last-watch/baseline.json · ${cells.length} cells × ${SEEDS.length} seeds`);
+    console.log(`source: ${Object.entries(now.source).map(([f, h]) => f + ' ' + h).join(' · ')}`);
+    console.log(`
+this is now the thing "node harness.mjs gate" defends. bless only what you meant.`);
+  } else {
+    let base = null;
+    try { base = JSON.parse(readFileSync(BASE, 'utf8')); } catch { }
+    if (!base) {
+      console.error('no baseline on disk — run:  node last-watch/harness.mjs bless');
+      process.exitCode = 1;
+    } else {
+      console.log(`LAST WATCH regression gate · vs baseline of ${base.stamped} · ${cells.length} cells
+`);
+      const srcMoved = Object.keys(now.source).filter((f) => now.source[f] !== (base.source || {})[f]);
+      let drift = 0;
+      for (const k of cells) {
+        const A = base.runs[k], B = now.runs[k];
+        if (!A) { console.log(`  ＋ ${k}: new cell, no baseline`); drift++; continue; }
+        if (A.fps.join() === B.fps.join()) continue;
+        drift++;
+        const moved = B.fps.filter((f, i) => f !== A.fps[i]).length;
+        const dw = B.wins - A.wins, dc = parseFloat(B.chestMean) - parseFloat(A.chestMean);
+        console.log(`  ⚠ ${k}: ${moved}/${B.fps.length} seeds changed · wins ${A.wins}→${B.wins}` +
+          (dw ? ` (${dw > 0 ? '+' : ''}${dw})` : '') + ` · chest μ${A.chestMean}→μ${B.chestMean}` +
+          (Math.abs(dc) >= 0.05 ? ` (${dc > 0 ? '+' : ''}${dc.toFixed(1)})` : ''));
+        const lw = [...new Set([...Object.keys(A.leakHist), ...Object.keys(B.leakHist)])].sort((x, y) => x - y);
+        const leaks = lw.map((w) => ((A.leakHist[w] || 0) === (B.leakHist[w] || 0)
+          ? null : `w${w} ${A.leakHist[w] || 0}→${B.leakHist[w] || 0}`)).filter(Boolean);
+        if (leaks.length) console.log(`      leaks: ${leaks.join(' · ')}`);
+      }
+      if (!drift) {
+        console.log(`✅ NO DRIFT — all ${cells.length} cells fingerprint-identical to the baseline`);
+      } else {
+        console.log(`
+❌ ${drift}/${cells.length} cells drifted.`);
+        console.log(srcMoved.length
+          ? `   changed since blessed: ${srcMoved.join(', ')}`
+          : `   ⚠ NO source file changed — drift with identical sim/data/path is a REAL
+` +
+            `     determinism bug, not a tuning edit. run: node last-watch/harness.mjs det`);
+        console.log(`   if you meant it: node last-watch/harness.mjs bless`);
+        process.exitCode = 1;
+      }
+      console.log(`
+wall: ${Date.now() - t0}ms`);
+    }
+  }
+
 } else if (a === 'sweep' || a === 'all' || !a) {
   const t0 = Date.now();
   const DIFFS = a === 'all' ? ['early', 'lights', 'longest'] : ['lights'];
@@ -219,5 +399,8 @@ if (a && PROFILES[a] && b) {
   console.log(`known-and-accepted: mid/greedy scars concentrate at w12 (the second air wave) — human error + the Hand will spread them; revisit only after the graybox playtest.`);
   console.log(`end-marble pileups are a scripted-player artifact (finite shopping lists); judge economy by winrate bands, not bank totals.`);
 } else {
-  console.log('usage: node harness.mjs [timid|mid|greedy seed] | [sweep]');
+  console.log('usage: node harness.mjs [timid|mid|greedy seed] | [sweep] | [all]');
+  console.log('       node harness.mjs det [seed]   — same seed ⇒ identical run (Invariant #1)');
+  console.log('       node harness.mjs gate         — fingerprint vs baseline.json, fails on drift');
+  console.log('       node harness.mjs bless        — re-record baseline.json after an INTENDED change');
 }

@@ -106,6 +106,22 @@ button{font-family:'Quicksand',sans-serif;cursor:pointer}
 .overlay{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
          flex-direction:column;gap:20px;background:rgba(10,9,18,.78)}
 .overlay.on{display:flex}
+/* §15: "one line, lowercase, then the stars." Pure CSS — two sparse dot */
+/* fields drifting at different speeds, so the sky has depth. Win only. */
+#end.starry::before,#end.starry::after{content:"";position:absolute;inset:-20%;pointer-events:none;
+  background-repeat:repeat;opacity:0;animation:starfade 2.6s ease-out .2s forwards,stardrift 120s linear infinite}
+#end.starry::before{background-image:radial-gradient(1.4px 1.4px at 20% 30%,#fff8e6 99%,transparent),
+  radial-gradient(1.2px 1.2px at 70% 15%,#ffeec9 99%,transparent),
+  radial-gradient(1.6px 1.6px at 45% 70%,#fffdf5 99%,transparent),
+  radial-gradient(1.1px 1.1px at 85% 55%,#ffe9bd 99%,transparent);background-size:340px 340px}
+#end.starry::after{background-image:radial-gradient(1px 1px at 12% 62%,#fff6df 99%,transparent),
+  radial-gradient(1.3px 1.3px at 58% 42%,#ffeecb 99%,transparent),
+  radial-gradient(.9px .9px at 90% 80%,#fffaf0 99%,transparent);background-size:210px 210px;
+  animation-duration:2.6s,180s}
+@keyframes starfade{to{opacity:.85}}
+@keyframes stardrift{to{background-position:340px 170px}}
+#end.starry h2,#end.starry .story,#end.starry .again{position:relative;z-index:1}
+#end.starry .story{color:var(--paper);font-size:15.5px;letter-spacing:.2px}
 .overlay h2{font-family:'Baloo 2',cursive;font-weight:800;font-size:30px;color:var(--paper)}
 .overlay .story{font-size:14px;color:var(--dim);font-weight:600;max-width:430px;text-align:center;line-height:1.6}
 .cards{display:flex;gap:14px}

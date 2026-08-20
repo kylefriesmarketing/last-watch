@@ -17,6 +17,9 @@
 **Tests:**
 ```
 node last-watch/harness.mjs all      # 3 difficulties × 3 players × 12 seeds + pad-clearance audit
+node last-watch/harness.mjs det      # determinism: same seed ⇒ identical run (108 pairs)
+node last-watch/harness.mjs gate     # regression: fingerprints vs baseline.json, fails on drift
+node last-watch/harness.mjs bless    # re-record baseline.json after an INTENDED tuning change
 node last-watch/qa.mjs               # headless UI drive-through (needs playwright)
 node last-watch/qa-full.mjs 1        # full 20-wave campaign in the real browser build
 ```
@@ -28,5 +31,7 @@ node last-watch/qa-full.mjs 1        # full 20-wave campaign in the real browser
 - Every model warm-compiles during the boot screen ("warming up the lamp…"). Without it, each enemy type's debut hitches the game. `?nowarm=1` skips it for software-GL test rigs only.
 - Sounds requested before the first user gesture must be silence, never a crash — every synth entry point in `sfx.js` guards on `this.ctx`.
 - A leak that ends the run outranks "field empty" — the sim once declared victory over an empty chest.
+- **You CAN look at this game.** The Browser pane never composites it, so its canvas is 0×0 and screenshot tools time out. `__lw.resize(1280,720)` sizes the renderer (and the post targets) itself, and `__lw.step(n)` ends in a render — so `__lw.shot()` called in the **same** JS evaluation returns real pixels (a WebGL buffer is only cleared on composite). POST that dataURL to `tools-shot-receiver.mjs` at the workspace root (port 8399) and read the PNG. Never pipe base64 back through a tool result.
+- The ending (§15) is a ~14s staged sequence, all view-side. To see it: step a few hundred sim-seconds, then `__lw.sim.phase='won'; __lw.step(0.02)` to trigger it and `step()` through.
 
 *a DIRTY BOY DEVS game · the bedroom after lights-out · nobody gets left under the bed*

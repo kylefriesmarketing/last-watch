@@ -248,10 +248,13 @@ export function initUI(ctx) {
     const prev = bests[sim.difficulty] || { wave: 0, won: false };
     bests[sim.difficulty] = { wave: Math.max(prev.wave, sim.wave), won: prev.won || won };
     writePrefs({ bests });
+    $('end').classList.toggle('starry', won);   // "one line, lowercase, then the stars"
     $('end-title').textContent = won ? 'the night is over' : 'the chest is empty';
+    // The scene is STAGED now (view.js), so the card no longer describes it.
+    // §15: one line, lowercase, then the stars.
     $('end-story').textContent = won
-      ? 'the king stops, the way toys do when a grown-up opens the door. the lamp comes on. two hands gather the forgotten from the road and set them on the shelf beside the loved toys — the king in the middle.\n“nobody gets left under the bed. not tonight.”'
-      : 'the room from the floor: the chest open and empty, toys scattered, first light under the curtains. the night was longer than the watch. wind up and try again.';
+      ? '“nobody gets left under the bed. not tonight.”'
+      : 'the night was longer than the watch. wind up and try again.';
     $('end').classList.add('on');
     sfx.play(won ? 'victory' : 'defeat');
   }
