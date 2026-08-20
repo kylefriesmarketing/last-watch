@@ -133,12 +133,25 @@ export function initUI(ctx) {
     ctx.hideRange();
   }
 
+  // A reference walker for turning covered road into SECONDS under fire: the
+  // basic Forgotten's pace. Not exact for every enemy — it is the yardstick the
+  // player needs to compare two pads, not a promise about a titanbot.
+  const REF_SPD = 1.6;
+  const covLine = (covered) => {
+    const road = ctx.roadLength ? ctx.roadLength() : 0;
+    if (!road || !covered) return '<span class="cov none">covers no road</span>';
+    const pct = Math.round((covered / road) * 100);
+    const secs = covered / REF_SPD;
+    const heat = pct >= 22 ? ' hot' : pct >= 12 ? '' : ' cold';
+    return `<span class="cov${heat}">watches ${pct}% of the road · ≈${secs.toFixed(1)}s under fire</span>`;
+  };
+
 // §12.11: every number on screen BEFORE purchase. A tower with no `dmg`
   // used to fall through to an empty string — which is how the pulse towers
   // shipped their first build looking like they did nothing at all.
   const statLine = (d) => {
     const bits = [];
-    if (d.dmg) bits.push(`${d.dmg} dmg · ${d.rate}/s`);
+    if (d.dmg) bits.push(`${d.dmg} dmg · ${d.rate}/s · ${Math.round(d.dmg * d.rate)} dps`);
     if (d.pulse) {
       const p = [];
       if (d.pulse.dmg) p.push(`${d.pulse.dmg} dmg`);
@@ -169,7 +182,12 @@ export function initUI(ctx) {
 
   function showPadMenu(padIndex, sx, sy) {
     panelFor = { kind: 'pad', padIndex };
-    let html = `<h3>empty pad</h3><div class="sub">a printed circle on the mat. build something on it.</div>`;
+    const padCov = ctx.coverageAt ? ctx.coverageAt(padIndex, 7.5) : 0;
+    const road = ctx.roadLength ? ctx.roadLength() : 0;
+    const padPct = road ? Math.round((padCov / road) * 100) : 0;
+    const verdict = padPct >= 22 ? 'a corner worth holding' : padPct >= 12 ? 'a fair spot' : 'a quiet corner';
+    let html = `<h3>empty pad</h3><div class="sub">${verdict} — at ordinary range this circle watches
+      <b style="color:var(--paper)">${padPct}%</b> of the road.</div>`;
     let lastGroup = null;
     for (const key of TOWER_ORDER) {
       const d = TOWERS[key];
@@ -177,9 +195,11 @@ export function initUI(ctx) {
       if (g !== lastGroup) { html += `<div class="ghdr">${GROUP_LABEL[g]}</div>`; lastGroup = g; }
       const cost = sim.towerCost(key);
       const can = sim.marbles >= cost;
+      const cov = d.range && ctx.coverageAt ? ctx.coverageAt(padIndex, d.range) : 0;
       html += `<button class="opt" data-key="${key}" ${can ? '' : 'disabled'}>
         <span class="dot" style="background:${hx(d.tint)}"></span>
-        <span><span class="nm">${d.name}</span> ${airBadge(d)}<br><span class="st">${statLine(d)}</span></span>
+        <span><span class="nm">${d.name}</span> ${airBadge(d)}<br><span class="st">${statLine(d)}</span>
+        ${d.range ? `<br>${covLine(cov)}` : ''}</span>
         <span class="cost">${cost}</span></button>`;
     }
     openPanel(html, sx, sy);
@@ -202,9 +222,16 @@ export function initUI(ctx) {
     const d = TOWERS[t.key];
     const L = LEVEL_SCALE[t.level - 1];
     const up = sim.upgradeCost(t);
-    const stats = d.dmg
-      ? `${Math.round(d.dmg * L.dmg * sim.mods.towerDmg)} dmg · ${(d.rate * L.rate * sim.mods.towerRate).toFixed(2)}/s · range ${(d.range * L.range).toFixed(1)}`
-      : statLine(d);
+    // Coverage is computed at THIS tower's CURRENT range, so the number moves when
+    // you upgrade — the only honest answer to 'what does +range actually buy me'.
+    const covPart = (d.range && ctx.coverageAt && t.pad != null)
+      ? '<br>' + covLine(ctx.coverageAt(t.pad, d.range * L.range))
+      : '';
+    const liveDmg = Math.round(d.dmg * L.dmg * sim.mods.towerDmg);
+    const liveRate = d.rate * L.rate * sim.mods.towerRate;
+    const stats = (d.dmg
+      ? `${liveDmg} dmg · ${liveRate.toFixed(2)}/s · ${Math.round(liveDmg * liveRate)} dps · range ${(d.range * L.range).toFixed(1)}`
+      : statLine(d)) + covPart;
     let html = `<h3>${d.name} · lv ${t.level}</h3>
       <div class="sub">${d.blurb}<br><b style="color:var(--paper)">${stats}</b>${t.downT > 0 ? '<br>⚠ tipped over — back up soon' : ''}</div>
       <div class="rowb">

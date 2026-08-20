@@ -10,6 +10,8 @@
 
 **Three mats:** the playmat (the baseline), the hallway runner (long straights — kinder) and the patchwork quilt (switchbacks — mean). Pick the floor, then the bedtime, on the title screen. Each ships with its own gate: `node last-watch/harness.mjs maps`.
 
+**Every tower tells you what it would actually watch.** Open any pad and each option reads "watches N% of the road · ≈Ns under fire", computed for that circle from the same geometry the balance harness uses. That number, not the damage, is usually the decision.
+
 **12 towers, 11 squads.** Two towers are *pulse* towers — no projectile, a periodic effect on everything in range: Jack-in-the-Box knocks them back down the road, the Music Box sits them down. They buy seconds instead of damage.
 
 **Saves:** `lw-save` (run snapshot, written at every build phase and draft pick; cleared when the night ends) · `lw-prefs` (mute, per-difficulty bests). Resume from the title screen.

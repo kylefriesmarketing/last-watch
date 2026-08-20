@@ -43,6 +43,11 @@ button{font-family:'Quicksand',sans-serif;cursor:pointer}
 #panel.on{display:block}
 /* twelve towers do not fit a phone-height screen: the panel scrolls itself */
 #panel{max-height:calc(100vh - 24px);overflow-y:auto;scrollbar-width:thin}
+#panel .cov{display:inline-block;margin-top:2px;font-size:10px;font-weight:700;letter-spacing:.01em;
+  color:var(--dim);opacity:.95}
+#panel .cov.hot{color:var(--amber)}
+#panel .cov.cold{opacity:.62}
+#panel .cov.none{color:#c98a8a}
 #panel .ghdr{font-family:'Baloo 2',cursive;font-weight:700;font-size:10.5px;letter-spacing:.08em;
   text-transform:uppercase;color:var(--dim);opacity:.85;margin:9px 0 3px;padding-top:6px;
   border-top:1px solid var(--line)}
@@ -202,6 +207,8 @@ button{font-family:'Quicksand',sans-serif;cursor:pointer}
     the forgotten crawl out from under the bed and follow the road to the toy chest. don't let them reach it.<br><br>
     <b style="color:var(--paper)">towers</b> go on the printed circles. <b style="color:var(--paper)">squads</b> stand on the road at the chevrons — blockers hold enemies still while towers work. the fallen stand back up between waves.<br><br>
     <b style="color:var(--paper)">your hand is real.</b> flick a toy, wind a tower's key, stand dominoes in the lane, roll the marble. the hand can't reach past the bed frame — the last third of the road is on its own.<br><br>
+    <b style="color:var(--paper)">not every tower is a gun.</b> the jack-in-the-box and the music box never really kill anything — they pulse, and everything nearby stumbles back or sits down. they buy you seconds instead of damage, which is the same thing to a toy chest.<br><br>
+    every tower option tells you how much of the road it would watch from that circle. that number, not the damage, is usually the decision.<br><br>
     after some waves a chest creaks open: take one card of three. drones fly straight over everything — keep an answer ready.<br><br>
     space pause · x speed · w send wave early (pays marbles)
   </div>

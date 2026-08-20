@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import { Sim } from './sim.js';
-import { buildPath } from './path.js';
+import { buildPath, coverage } from './path.js';
 import { makeField, padPositions } from './field.js';
 import { loadModels, loadProps, cloneSkinned } from './lib.js';
 import { UNIT_MANIFEST, PROP_MANIFEST, TOWERS, SQUADS, PADS, WAVES, POSTS, POSTS_EXTRA, HAND, MAPS } from './data.js';
@@ -984,6 +984,13 @@ function startGame(diffKey, mapKey = 'playmat', resumeSnap = null) {
     sim, posts, sfx,
     showRange: (padIndex, r, tint) => showRangeAt(pads[padIndex].x, pads[padIndex].z, r, tint),
     showRangeAt, hideRange,
+    // §8's arithmetic, made visible. The whole genre runs on DPS × seconds-in-range,
+    // and until now the player could see dmg, rate and range but NOT the number that
+    // actually decides a pad's worth: how much road it watches. Same `coverage()`
+    // the harness balances with — the UI and the referee cannot disagree.
+    coverageAt: (padIndex, range) => coverage(path, pads[padIndex].x, pads[padIndex].z, range),
+    coverageXZ: (x, z, range) => coverage(path, x, z, range),
+    roadLength: () => path.total,
     onBuild: (pad, key) => sim.build(pad, key),
     onDeploy: (post_, key) => sim.deploy(post_, key, posts),
     onMarble: () => sim.marble(),
