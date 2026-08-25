@@ -1,5 +1,5 @@
 {
- "stamped": "2026-08-20",
+ "stamped": "2026-08-25",
  "seeds": [
   1,
   2,
@@ -15,7 +15,7 @@
   12
  ],
  "source": {
-  "sim.js": "05eafa82",
+  "sim.js": "391fdb82",
   "data.js": "186de41a",
   "path.js": "74c92868"
  },
@@ -91,6 +91,27 @@
     "e9389506",
     "d3b904cb",
     "d8b69648"
+   ]
+  },
+  "early/handy": {
+   "wins": 12,
+   "n": 12,
+   "chestMean": "26.7",
+   "clearMean": "20.0",
+   "leakHist": {},
+   "fps": [
+    "7a2db62b",
+    "b920fa5e",
+    "de57e69b",
+    "29c843c4",
+    "55ed574d",
+    "08cfbcfd",
+    "9fb5141a",
+    "b94e6199",
+    "606d44dd",
+    "0cba5939",
+    "b1ea518b",
+    "59e3a4c9"
    ]
   },
   "early/newtoys": {
@@ -190,6 +211,30 @@
     "061648e8",
     "4aa90962",
     "c710927b"
+   ]
+  },
+  "lights/handy": {
+   "wins": 12,
+   "n": 12,
+   "chestMean": "18.8",
+   "clearMean": "20.0",
+   "leakHist": {
+    "8": 1,
+    "12": 37
+   },
+   "fps": [
+    "34400e38",
+    "4ae3d6c1",
+    "f5cf36a5",
+    "3163dcda",
+    "1a070af7",
+    "84f9b919",
+    "3586ad7d",
+    "c3b64944",
+    "66b11d81",
+    "d6ce4db7",
+    "0f9d94c4",
+    "06f11219"
    ]
   },
   "lights/newtoys": {
@@ -296,6 +341,30 @@
     "cf129f22",
     "0c4400bf",
     "4fc8c8a3"
+   ]
+  },
+  "longest/handy": {
+   "wins": 12,
+   "n": 12,
+   "chestMean": "14.9",
+   "clearMean": "20.0",
+   "leakHist": {
+    "8": 4,
+    "12": 69
+   },
+   "fps": [
+    "481ccb23",
+    "861bbf0b",
+    "8dacbc9c",
+    "28f9670b",
+    "c11ed4f1",
+    "380d83c1",
+    "4ba2f2de",
+    "3ba2aed4",
+    "ff969e78",
+    "c859beac",
+    "8d1baddb",
+    "6d227acb"
    ]
   },
   "longest/newtoys": {

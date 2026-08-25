@@ -24,6 +24,7 @@
 ```
 node last-watch/harness.mjs all      # 3 difficulties × 4 players × 12 seeds + pad audit (all maps)
 node last-watch/harness.mjs maps     # every map × every profile, each with its own gate
+node last-watch/harness.mjs hand     # Invariant #6: what THE HAND is actually worth
 node last-watch/harness.mjs det      # determinism: same seed ⇒ identical run (108 pairs)
 node last-watch/harness.mjs gate     # regression: fingerprints vs baseline.json, fails on drift
 node last-watch/harness.mjs bless    # re-record baseline.json after an INTENDED tuning change

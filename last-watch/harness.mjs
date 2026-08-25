@@ -22,7 +22,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Sim } from './sim.js';
-import { PADS, WAVES, MAPS, MAP_ORDER } from './data.js';
+import { PADS, WAVES, MAPS, MAP_ORDER, HAND } from './data.js';
 import { buildPath, postPositions, coverage } from './path.js';
 
 // THE REAL ROADS. The harness measures the same geometry the game ships:
@@ -155,6 +155,15 @@ const PROFILE_DEFS = {
     // greedy drafts for damage: prefers a rules card if offered, else first
     draft: (offer) => (offer.find((c) => ['flak', 'overclock', 'firesupport'].includes(c.id)) || offer[0]).id,
   },
+  // `mid` with hands. Same shopping list, same cushions, same draft — the ONLY
+  // difference is that this one reaches into the room. Any gap between the two
+  // is the Hand's actual worth (Invariant #6).
+  handy: {
+    cushion: 60, upgradeCushion: 140, readsPreview: true, hand: true,
+    towers: ['poptower', 'ballista', 'poptower', 'roost', 'bunker', 'tesla', 'ballista', 'glue', 'tinker', 'bunker', 'tesla', 'poptower', 'ballista', 'roost'],
+    squads: ['knights', 'archers', 'bruiser', 'spears', 'rifles', 'medic', 'hero'],
+    draft: (offer) => offer[0].id,
+  },
   // Added with the second shelf of towers. Its ONLY job is to keep the new
   // content honest: same skill tier as `mid`, different roster. If it wins far
   // more than mid the new towers are underpriced; far less and they are traps.
@@ -175,6 +184,35 @@ const PROFILE_DEFS = {
 // each run gets a fresh copy — the preview logic mutates the tower queue
 const PROFILES = PROFILE_DEFS;
 const freshProfile = (name) => ({ ...PROFILE_DEFS[name], towers: [...PROFILE_DEFS[name].towers], squads: [...PROFILE_DEFS[name].squads] });
+
+// A PLAUSIBLE hand, not a perfect one. Invariant #6 is about what the Hand is
+// WORTH, and a frame-perfect robot would answer a question nobody is asking —
+// no human flicks the optimal toy 0.2s after the cooldown returns. This one
+// checks in a few times a second, flicks whatever is furthest along the road
+// (the thing about to leak), winds the tower with the most work in front of it,
+// drops dominoes when something is deep, and rolls the marble once the wave is
+// actually crowded. It can only reach the first two thirds, like the player.
+function playHand(sim) {
+  const reach = sim.path.total * HAND.reach;
+  const live = sim.enemies.filter((e) => !e.dead && e.d < reach);
+  if (!live.length) return;
+  // furthest along = closest to the chest = the one that matters
+  let lead = live[0];
+  for (const e of live) if (e.d > lead.d) lead = e;
+
+  if (sim.flickReady()) sim.flick(lead.id);
+  if (sim.windReady() && sim.towers.length) {
+    // wind whatever is nearest the leader — that is where the work is
+    let best = null, bd = 1e9;
+    for (const t of sim.towers) {
+      const d = (t.x - lead.x) ** 2 + (t.z - lead.z) ** 2;
+      if (d < bd) { bd = d; best = t; }
+    }
+    if (best) sim.wind(best.id);
+  }
+  if (sim.dominoesReady() && lead.d > sim.path.total * 0.45) sim.dominoes(lead.d / sim.path.total + 0.04);
+  if (sim.marbleReady() && live.length >= 5) sim.marble();
+}
 
 function runOne(profileName, seed, verbose = false, difficulty = 'lights', mapKey = 'playmat') {
   const P = freshProfile(profileName);
@@ -235,6 +273,7 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights', mapKe
   while (sim.phase !== 'won' && sim.phase !== 'lost' && simSeconds < 3600) {
     if (sim.phase === 'draft') sim.takeCard(P.draft(sim.offer));
     if (sim.phase === 'build') { act(); act(); sim.phaseT = Math.min(sim.phaseT, 0.5); }
+    if (P.hand && sim.phase === 'fight') playHand(sim);
     sim.update(1 / 30);
     simSeconds += 1 / 30;
     // 5 Hz sampling is plenty: a divergence persists, so it is caught within
@@ -257,6 +296,8 @@ function runOne(profileName, seed, verbose = false, difficulty = 'lights', mapKe
     profile: profileName, seed, map: mapKey, phase: sim.phase, wavesCleared: sim.wave,
     chest: sim.chestHp, chestMax: sim.chestMax, kills: sim.kills,
     leaked: sim.leaked, leaksAt, endMarbles: sim.marbles, cards: sim.cards,
+    dmgTotal: sim.stats.dmgTotal, dmgHand: sim.stats.dmgHand,
+    handShare: sim.stats.dmgTotal ? sim.stats.dmgHand / sim.stats.dmgTotal : 0,
     fp: hex(fp), waveFp,
     simSeconds: Math.round(simSeconds), waves,
   };
@@ -293,6 +334,36 @@ const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 if (a && PROFILES[a] && b) {
   runOne(a, parseInt(b, 10), true);
+} else if (a === 'hand') {
+  // INVARIANT #6, MEASURED. "The Hand is juice, not the win condition: ~10-15%
+  // of a wave's damage budget, never the majority." That number has been in the
+  // bible since the beginning and nothing ever checked it, because the harness
+  // deliberately plays without hands. `handy` is `mid` with hands — same list,
+  // same cushions, same draft — so the difference between them IS the Hand.
+  const t0 = Date.now();
+  console.log(`LAST WATCH · the Hand, measured · ${SEEDS.length} seeds × 3 difficulties\n`);
+  let worst = 0, allPass = true;
+  for (const d of ['early', 'lights', 'longest']) {
+    const off = avg('mid', SEEDS, d);
+    const on = avg('handy', SEEDS, d);
+    const shares = on.runs.map((r) => r.handShare);
+    const mean = shares.reduce((a, b) => a + b, 0) / shares.length;
+    const max = Math.max(...shares);
+    worst = Math.max(worst, max);
+    const dChest = parseFloat(on.chestMean) - parseFloat(off.chestMean);
+    console.log(`— ${d.toUpperCase()} —`);
+    console.log(`  no hands  ${off.wins}/${off.n} wins · chest μ${off.chestMean}`);
+    console.log(`  with hands ${on.wins}/${on.n} wins · chest μ${on.chestMean}  (${dChest >= 0 ? '+' : ''}${dChest.toFixed(1)} chest)`);
+    console.log(`  hand share of all damage: mean ${(mean * 100).toFixed(1)}%  worst run ${(max * 100).toFixed(1)}%`);
+    // #6 is a ceiling, not a target: juice may be small, never the majority.
+    const ok = max < 0.5;
+    allPass = allPass && ok;
+    console.log(`  gate (never the majority — worst run under 50%): ${ok ? '✅ PASS' : '❌ FAIL'}\n`);
+  }
+  console.log(`bible §6 says ~10-15% of a wave's damage budget. worst single run: ${(worst * 100).toFixed(1)}%`);
+  console.log(`wall: ${Date.now() - t0}ms`);
+  if (!allPass) process.exitCode = 1;
+
 } else if (a === 'maps') {
   // Every map ships with its own sweep or it does not ship (§14's law, applied
   // to geometry instead of difficulty). playmat is the measured baseline; a new
@@ -458,6 +529,7 @@ wall: ${Date.now() - t0}ms`);
 } else {
   console.log('usage: node harness.mjs [timid|mid|greedy seed] | [sweep] | [all]');
   console.log('       node harness.mjs maps         — every map × every profile, with its own gate');
+  console.log('       node harness.mjs hand         — Invariant #6: what the Hand is actually worth');
   console.log('       node harness.mjs det [seed]   — same seed ⇒ identical run (Invariant #1)');
   console.log('       node harness.mjs gate         — fingerprint vs baseline.json, fails on drift');
   console.log('       node harness.mjs bless        — re-record baseline.json after an INTENDED change');

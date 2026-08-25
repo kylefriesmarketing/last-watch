@@ -82,7 +82,11 @@ export class Sim {
     this.hand = { flick: 0, wind: 0, dominoes: 0, marbleUsed: false };
     this.marbleObj = null;
     this.speed = 1;           // view-set time scale; the sim itself stays fixed-tick
-    this.stats = { spent: 0, earned: 0 };
+    // Invariant #6 names a NUMBER — the Hand is ~10-15% of a wave's damage budget
+    // and never the majority — and nothing has ever checked it. These two counters
+    // are the check. Pure accounting: written by hurtEnemy, read by the harness,
+    // never read back by the sim, never hashed. They cannot change a single tick.
+    this.stats = { spent: 0, earned: 0, dmgTotal: 0, dmgHand: 0 };
   }
 
   // ---------------- queries the UI asks ----------------
@@ -176,7 +180,7 @@ export class Sim {
     e.reengage = 1.0;
     e.daze = HAND.flick.daze;
     this.emit({ type: 'flick', x: e.x, y: e.y || 0, z: e.z, id: e.id });
-    this.hurtEnemy(e, HAND.flick.dmg, 999, { color: 0xffe0b0, kind: 'flick' });
+    this.hurtEnemy(e, HAND.flick.dmg, 999, { color: 0xffe0b0, kind: 'flick', handFrac: 1 });
     return true;
   }
 
@@ -229,7 +233,7 @@ export class Sim {
       if (e.dead || e.flying || m.hit.has(e.id)) continue;
       if (dist2(e.x, e.z, p.x, p.z) > r2) continue;
       m.hit.add(e.id);
-      this.hurtEnemy(e, HAND.marble.dmg, 3, { color: 0xcfe8ff, kind: 'marble' });
+      this.hurtEnemy(e, HAND.marble.dmg, 3, { color: 0xcfe8ff, kind: 'marble', handFrac: 1 });
       if (!e.dead && e.def.scale <= 1 && !e.def.boss) { e.daze = Math.max(e.daze, 0.5); }
     }
   }
@@ -320,6 +324,11 @@ export class Sim {
     const armor = Math.max(0, (e.def.armor || 0) - pierce);
     let dmg = Math.max(raw * MIN_DAMAGE_FRAC, raw - armor);
     dmg *= 1 + e.vuln;
+    this.stats.dmgTotal += dmg;
+    // handFrac: 1 for a flick or the marble (the kid did all of it), and for a
+    // WOUND tower the share of its fire that only exists because the key was
+    // turned — (mult-1)/mult, not the whole shot, which would flatter the Hand.
+    if (opts.handFrac) this.stats.dmgHand += dmg * opts.handFrac;
     e.hp -= dmg;
     e.hitT = 0.14;
     if (opts.quiet !== true) {
@@ -872,7 +881,11 @@ export class Sim {
         if (dist2(t.x, t.z, b.x, b.z) <= br * br) { rate *= 1 + TOWERS[b.key].boost.rate; break; }
       }
 
-      if (t.windT > 0) { t.windT -= dt; rate *= HAND.wind.mult; }
+      let handFrac = 0;
+      if (t.windT > 0) {
+        t.windT -= dt; rate *= HAND.wind.mult;
+        handFrac = 1 - 1 / HAND.wind.mult;   // the share of this fire the kid bought
+      }
       t.cd -= dt;
       const target = this.pickTarget(t, def, range);
       if (target) t.aim = Math.atan2(target.x - t.x, target.z - t.z);
@@ -903,7 +916,7 @@ export class Sim {
         }
         let mult = 1;
         for (const h of hops) {
-          this.hurtEnemy(h, dmg * mult, pierce, { color: def.shot.color, kind: 'zap' });
+          this.hurtEnemy(h, dmg * mult, pierce, { color: def.shot.color, kind: 'zap', handFrac });
           mult *= def.chainFalloff;
         }
         this.emit({
@@ -917,7 +930,7 @@ export class Sim {
         x: t.x, y: muzzleY, z: t.z, target, dmg, pierce,
         speed: def.shot.speed, splash: (def.splash || 0) * this.mods.splash,
         arc: !!def.arc, color: def.shot.color, kind: def.shot.kind, size: def.shot.size,
-        t: 0, sx: t.x, sy: muzzleY, sz: t.z,
+        t: 0, sx: t.x, sy: muzzleY, sz: t.z, hand: handFrac,
       });
       this.emit({ type: 'shoot', x: t.x, y: muzzleY, z: t.z, ang: t.aim, kind: def.shot.kind, color: def.shot.color, tower: true });
     }
@@ -965,13 +978,13 @@ export class Sim {
       for (const e of this.enemies) {
         if (e.dead) continue;
         if (dist2(e.x, e.z, x, z) > r2) continue;
-        this.hurtEnemy(e, s.dmg, s.pierce, { color: s.color, kind: 'splash', quiet: true });
+        this.hurtEnemy(e, s.dmg, s.pierce, { color: s.color, kind: 'splash', quiet: true, handFrac: s.hand });
       }
       this.emit({ type: 'boom', x, y: 0, z, r: s.splash, color: s.color });
       return;
     }
     if (s.target && !s.target.dead) {
-      this.hurtEnemy(s.target, s.dmg, s.pierce, { color: s.color, kind: s.kind });
+      this.hurtEnemy(s.target, s.dmg, s.pierce, { color: s.color, kind: s.kind, handFrac: s.hand });
     }
     this.emit({ type: 'impact', x, y, z, color: s.color, kind: s.kind });
   }
